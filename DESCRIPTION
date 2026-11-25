@@ -1,0 +1,78 @@
+Package: scMetabCombnR
+Type: Package
+Title: Combined Pathway Activity Scores for Single-Cell RNA-Seq
+Version: 0.1.0
+Authors@R: c(
+    person("José Luis", "Ruiz", email = "josruirod@users.noreply.github.com",
+           role = c("aut", "cre")),
+    person("Zhengtao", "Xiao", role = c("ctb", "cph"),
+           comment = "Pathway activity and normalisation pipeline (LocasaleLab/Single-Cell-Metabolic-Landscape)"),
+    person("Ziwei", "Dai", role = c("ctb", "cph"),
+           comment = "Pathway activity and normalisation pipeline"),
+    person("Jason W.", "Locasale", role = c("ctb", "cph"),
+           comment = "Pathway activity and normalisation pipeline"),
+    person("Yingcheng", "Wu", role = c("ctb", "cph"), comment = "scMetabolism"),
+    person("Qiang", "Gao", role = c("ctb", "cph"), comment = "scMetabolism"),
+    person("George C.", "Linderman", role = c("ctb", "cph"), comment = "ALRA"),
+    person("Jun", "Zhao", role = c("ctb", "cph"), comment = "ALRA"),
+    person("Yuval", "Kluger", role = c("ctb", "cph"), comment = "ALRA"),
+    person("Michael I.", "Love", role = c("ctb", "cph"),
+           comment = "estimateSizeFactorsForMatrix() from DESeq2"),
+    person("Alexey", "Sergushichev", role = c("ctb", "cph"),
+           comment = "gmtPathways() from fgsea"))
+Description: Scores gene sets in single cells with 'VISION', 'AUCell',
+    'ssGSEA' or 'GSVA' in the way 'scMetabolism' does (Wu et al. 2022,
+    <doi:10.1158/2159-8290.CD-21-0316>), and computes the pathway activity per
+    cell type with label-permutation tests of Xiao, Dai and Locasale (2019,
+    <doi:10.1038/s41467-019-11738-0>). Also provides the normalisation on
+    low-dropout reference genes of that pipeline, a table that combines the
+    scoring methods, a comparison of the significant gene sets by shared
+    genes, and dot and box plots. Any GMT file can be used as gene-set
+    collection.
+License: GPL-3
+URL: https://github.com/BioinfoIPBLN/scMetabCombnR
+BugReports: https://github.com/BioinfoIPBLN/scMetabCombnR/issues
+Encoding: UTF-8
+Depends:
+    R (>= 4.1.0)
+Imports:
+    AUCell,
+    BiocParallel,
+    Biostrings,
+    cluster,
+    data.table,
+    dplyr,
+    edgeR,
+    future,
+    ggplot2,
+    ggpubr,
+    ggrepel,
+    glmGamPoi,
+    GSEABase,
+    GSVA (>= 1.50.0),
+    iheatmapr,
+    matrixStats,
+    openxlsx,
+    parallel,
+    pbmcapply,
+    peakRAM,
+    pheatmap,
+    RColorBrewer,
+    reshape2,
+    rsvd,
+    scater,
+    scran,
+    sctransform,
+    Seurat,
+    SeuratObject,
+    viridis,
+    wesanderson
+Suggests:
+    pwalign,
+    simona,
+    VISION
+Remotes:
+    YosefLab/VISION@v3.0.2
+biocViews: Software, SingleCell, GeneSetEnrichment, Pathways
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.0.0

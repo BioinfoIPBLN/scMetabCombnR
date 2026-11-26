@@ -62,3 +62,25 @@ test_that("the copied DESeq2 size factors are the median of ratios", {
   factors <- estimateSizeFactorsForMatrix(counts)
   expect_equal(unname(factors / factors[1]), c(1, 2, 0.5))
 })
+
+test_that("the median-of-ratios method divides by the size factors of the reference genes", {
+  out_dir <- file.path(tempdir(), "norm_rle")
+  normalised <- quiet(sc.normalize(obj, method = "rle", rate_minimal_detection = 0.6, outDir = out_dir, write_envir = TRUE))
+  factors <- estimateSizeFactorsForMatrix(as.matrix(data$counts[reference, ]))
+  expect_equal(as.matrix(normalised), t(t(as.matrix(data$counts)) / factors))
+  expect_setequal(list.files(out_dir), c("RLE_umi.rds", "rle_ratio_distribution.pdf", "rle_globalenvir.RData"))
+  unlink(out_dir, recursive = TRUE)
+})
+
+test_that("sctransform returns corrected counts for the same cells and restores the future plan", {
+  skip_if_not_installed("Seurat")
+  skip_if_not_installed("sctransform")
+  skip_if_not_installed("future")
+  plan_before <- class(future::plan())
+  normalised <- quiet(sc.normalize(obj, method = "sctransform", rate_minimal_detection = 0.6))
+  expect_s4_class(normalised, "dgCMatrix")
+  expect_identical(colnames(normalised), colnames(data$counts))
+  expect_true(all(rownames(normalised) %in% rownames(data$counts)))
+  expect_gt(nrow(normalised), 0.9 * nrow(data$counts))
+  expect_identical(class(future::plan()), plan_before)
+})

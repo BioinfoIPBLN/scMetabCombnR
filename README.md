@@ -97,7 +97,9 @@ With `out.filepath` the tables are also written there (comma-separated):
 `<out.filename>_<method>_cell_types_collapsed.txt`,
 `<out.filename>_pvals.txt` and
 `<out.filename>_final_table_cell_types_pvals.txt` (all tables per cell type
-together).
+together). With several methods the last two also carry the method:
+`<out.filename>_<method>_pvals.txt` and
+`<out.filename>_<method>_final_table_cell_types_pvals.txt`.
 
 ### 2. Check the scores
 

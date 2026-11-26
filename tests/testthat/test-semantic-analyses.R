@@ -69,4 +69,22 @@ test_that("wrong input is refused with a clear message", {
   expect_error(semantic_analyses(c(inputs, file.path(tempdir(), "table_without_method.txt"))), "cannot be read from its file name")
 })
 
+
+test_that("the alignment matrices, the .xlsx copies and the .RData files are written on request", {
+  skip_if_not_installed("openxlsx")
+  skip_if_not(requireNamespace("pwalign", quietly = TRUE) || requireNamespace("Biostrings", quietly = TRUE))
+  out_dir <- file.path(tempdir(), "semantic_all")
+  result <- quiet(semantic_analyses(inputs, overlap_number = 1, nCores = 1, gmtFile = data$gmt, out.filepath = out_dir,
+                                    out.filename = "cmp", write_xlsx_file = TRUE, write_envir = TRUE))
+  tables <- c("cmp_pvals_2_out_of_3", "cmp_similarity_matrix_pairwiseAlignment", "cmp_distance_matrix_pairwiseAlignment",
+              "cmp_similarity_matrix_shared_genes")
+  expect_setequal(list.files(out_dir), c(paste0(tables, ".txt"), paste0(tables, ".xlsx"), "cmp_pvals_2_out_of_3_pathways.txt",
+                                         "cmp_distance_pairwiseAlignment.RData", "cmp_distance_shared_genes.RData",
+                                         "cmp_similarity_plots.pdf"))
+  written <- as.data.frame(data.table::fread(file.path(out_dir, "cmp_similarity_matrix_pairwiseAlignment.txt")),
+                           check.names = FALSE)
+  expect_equal(unname(as.matrix(written[, -1])), unname(result$name_similarity))
+  unlink(out_dir, recursive = TRUE)
+})
+
 unlink(tables_dir, recursive = TRUE)

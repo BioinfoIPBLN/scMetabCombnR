@@ -48,6 +48,7 @@
 #'   `c("VISION", "AUCell")`.
 #' @param imputation Impute the matrix with [alra()] before scoring. The
 #'   scores are then computed on imputed, library-normalised log expression.
+#'   ALRA needs more than 100 cells and more than 100 genes.
 #' @param ncores Number of cores for the scores.
 #' @param metabolism.type `"KEGG"` (85 metabolic pathways), `"REACTOME"` (82
 #'   metabolic pathways) or the path to a `.gmt` file.
@@ -55,7 +56,12 @@
 #' @param imp.filepath Folder where the imputed matrix is written.
 #' @param out.filepath Output folder. Nothing is written if `NULL`.
 #' @param out.filename Prefix of the output files; `"metabolism_score"` if
-#'   `NULL`. With several methods the method name is appended.
+#'   `NULL`. The files with the scores are `<out.filename>_<method>.txt` and
+#'   `<out.filename>_<method>_cell_types_collapsed.txt`. The tables of the
+#'   test are `<out.filename>_pvals.txt` and
+#'   `<out.filename>_final_table_cell_types_pvals.txt` with one method, and
+#'   `<out.filename>_<method>_pvals.txt` and
+#'   `<out.filename>_<method>_final_table_cell_types_pvals.txt` with several.
 #' @param num.permut Number of label permutations; `0` skips the test.
 #' @param ncores.permut Number of cores for the permutations; `ncores` if
 #'   `NULL`.
@@ -121,6 +127,9 @@ sc.compute.activity.score <- function(obj, method = "AUCell", imputation = F, nc
     if(any(Matrix::colSums(countexp) == 0)){
       stop("ALRA cannot impute cells without counts; remove them first.", call. = FALSE)
     }
+    if(min(dim(countexp)) <= 100){
+      stop("ALRA needs more than 100 cells and more than 100 genes.", call. = FALSE)
+    }
     result.completed <- alra(normalize_data(t(as.matrix(countexp))))
     countexp2 <- t(result.completed[[3]])
     dimnames(countexp2) <- dimnames(countexp)
@@ -152,7 +161,7 @@ sc.compute.activity.score <- function(obj, method = "AUCell", imputation = F, nc
     message("Scores with ", single_method, "...")
     signature_exp <- .timed(.score_cells(single_method, countexp2, ncores, gene_sets$file, aucMaxRank = aucMaxRank),
                             paste("for", single_method))
-    obj <- save_results(obj,signature_exp,out.filepath,filename,name,ncores,write_xlsx_file,write_envir)
+    obj <- save_results(obj,signature_exp,out.filepath,out.filename,name,ncores,write_xlsx_file,write_envir)
     obj@misc$scMetabCombnR$gene_sets <- gene_sets$sizes
     obj@misc$scMetabCombnR$gene_set_file <- gmtFile
 

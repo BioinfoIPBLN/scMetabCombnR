@@ -109,8 +109,9 @@ test_that("the tables are written when a folder is given and can be read back", 
   set.seed(1)
   quiet(sc.compute.activity.score(obj, method = c("AUCell", "ssGSEA"), metabolism.type = data$gmt, ncores = 1,
                                   num.permut = 5, out.filepath = out_dir, out.filename = "run"))
-  expect_true(all(c("run_aucell_final_table_cell_types_pvals.txt", "run_ssgsea_final_table_cell_types_pvals.txt") %in%
-                    list.files(out_dir)))
+  expect_setequal(list.files(out_dir), as.vector(outer(c("run_aucell", "run_ssgsea"),
+                                                       c(".txt", "_cell_types_collapsed.txt", "_pvals.txt",
+                                                         "_final_table_cell_types_pvals.txt"), paste0)))
   unlink(out_dir, recursive = TRUE)
 })
 
@@ -174,4 +175,86 @@ test_that("the detected-genes diagnostic finds a score that follows the number o
   expect_equal(unname(attr(diagnostic, "detected_genes")), unname(detected))
   expect_true(all(c("gene_set", "cor_detected", "cor_detected_within", "n_detected") %in%
                     colnames(score_diagnostics(out, method = "aucell"))))
+})
+
+test_that("ALRA imputes library-normalised log expression and keeps the names of the matrix", {
+  skip_if_not_installed("rsvd")
+  larger <- synthetic_data(n_genes = 150, n_per_group = 40)
+  larger_obj <- synthetic_seurat(larger)
+  folder <- file.path(tempdir(), "imputed")
+  set.seed(1)
+  imputed <- quiet(sc.compute.activity.score(larger_obj, imputation = TRUE, only.imp = TRUE, imp.filepath = folder,
+                                             metabolism.type = larger$gmt))
+  counts <- as.matrix(larger$counts)
+  log_normalised <- log(t(t(counts) / colSums(counts)) * 1e4 + 1)
+  expect_identical(dimnames(imputed), dimnames(larger$counts))
+  expect_true(all(imputed >= 0))
+  expect_lt(mean(imputed == 0), mean(counts == 0))
+  expect_gt(stats::cor(rowMeans(imputed), rowMeans(log_normalised)), 0.8)
+  expect_lt(max(imputed), 2 * max(log_normalised))
+  expect_identical(list.files(folder), "obj_alra_imputation.umi")
+  unlink(folder, recursive = TRUE)
+
+  set.seed(1)
+  out <- quiet(sc.compute.activity.score(larger_obj, imputation = TRUE, metabolism.type = larger$gmt, ncores = 1,
+                                         num.permut = 10))
+  expect_gt(metabolism_results(out)$effect_size["PLANTED_SET", "alpha"], 2)
+  expect_error(quiet(sc.compute.activity.score(obj, imputation = TRUE, metabolism.type = data$gmt)), "more than 100 cells")
+})
+
+test_that("the tables are also written as .xlsx and the objects of the function as .RData on request", {
+  skip_if_not_installed("openxlsx")
+  folder <- file.path(tempdir(), "xlsx_out")
+  global_before <- ls(globalenv(), all.names = TRUE)
+  set.seed(1)
+  out <- quiet(sc.compute.activity.score(obj, metabolism.type = data$gmt, ncores = 1, num.permut = 10, out.filepath = folder,
+                                         out.filename = "run", write_xlsx_file = TRUE, write_envir = TRUE))
+  expect_setequal(list.files(folder), c("run_aucell.txt", "run_aucell.xlsx", "run_aucell_cell_types_collapsed.txt",
+                                        "run_aucell_cell_types_collapsed.xlsx", "run_aucell_globalenvir.RData",
+                                        "run_pvals.txt", "run_pvals.xlsx", "run_final_table_cell_types_pvals.txt",
+                                        "run_final_table_cell_types_pvals.xlsx", "run_final_globalenvir_pvals.RData"))
+  sheet <- openxlsx::read.xlsx(file.path(folder, "run_aucell_cell_types_collapsed.xlsx"), rowNames = TRUE, sep.names = " ")
+  expect_equal(as.matrix(sheet), as.matrix(metabolism_results(out)$score_collapsed_cell_type), tolerance = 1e-8)
+  saved <- new.env()
+  load(file.path(folder, "run_final_globalenvir_pvals.RData"), envir = saved)
+  expect_true(all(c("obj", "countexp2", "signature_exp") %in% ls(saved)))
+  expect_setequal(setdiff(ls(globalenv(), all.names = TRUE), ".Random.seed"), setdiff(global_before, ".Random.seed"))
+  unlink(folder, recursive = TRUE)
+})
+
+test_that("GSVA runs through sc.compute.activity.score and unknown methods are refused", {
+  set.seed(1)
+  out <- quiet(sc.compute.activity.score(obj, method = "gsva", metabolism.type = data$gmt, ncores = 1, num.permut = 0))
+  expect_identical(metabolism_methods(out), "gsva")
+  expect_identical(top_gene_sets(out, n = 1, cell_type = "alpha"), "PLANTED_SET")
+  expect_error(sc.compute.activity.score(obj, method = "nonsense", metabolism.type = data$gmt), "'method' must be")
+})
+
+test_that("an object with a Seurat v3 assay gives the same scores", {
+  old <- options(Seurat.object.assay.version = "v3")
+  on.exit(options(old))
+  obj_v3 <- synthetic_seurat(data)
+  options(old)
+  expect_identical(class(obj_v3[["RNA"]])[1], "Assay")
+  set.seed(1); from_v3 <- quiet(sc.compute.activity.score(obj_v3, metabolism.type = data$gmt, ncores = 1, num.permut = 0))
+  set.seed(1); from_v5 <- quiet(sc.compute.activity.score(obj, metabolism.type = data$gmt, ncores = 1, num.permut = 0))
+  expect_equal(metabolism_scores(from_v3), metabolism_scores(from_v5))
+  expect_error(quiet(sc.compute.activity.score(obj, assay = "ADT", metabolism.type = data$gmt)), "ADT")
+})
+
+test_that("scores given to save_results are put in the order of the cells of the object", {
+  out <- quiet(sc.compute.activity.score(obj, metabolism.type = data$gmt, ncores = 1, num.permut = 0))
+  scores <- metabolism_scores(out)
+  means <- metabolism_results(out)$score_collapsed_cell_type
+
+  reversed <- save_results(out, scores[, rev(colnames(scores))], name = "reversed")
+  expect_equal(metabolism_scores(reversed, "reversed"), scores)
+  expect_equal(metabolism_results(reversed, "reversed")$score_collapsed_cell_type, means)
+
+  renamed <- scores
+  colnames(renamed) <- paste0("cell", seq_len(ncol(renamed)))
+  expect_message(by_position <- save_results(out, renamed, name = "renamed"), "matched by position")
+  expect_equal(metabolism_scores(by_position, "renamed"), scores)
+  expect_equal(metabolism_results(by_position, "renamed")$score_collapsed_cell_type, means)
+  expect_error(save_results(out, scores[, 1:5], name = "short"), "5 cells")
 })

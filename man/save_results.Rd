@@ -19,7 +19,9 @@ save_results(
 \item{obj}{Seurat object whose identities are the cell types.}
 
 \item{signature_exp}{Matrix or data frame with gene sets in rows and cells
-in columns.}
+in columns. The columns are put in the order of the cells of \code{obj} by
+their names; if the names differ, they are matched by position, with a
+message.}
 
 \item{out.filepath}{Output folder. Nothing is written if \code{NULL}.}
 
@@ -27,7 +29,7 @@ in columns.}
 
 \item{name}{Label of the scoring method, appended to the file names.}
 
-\item{ncores}{Number of threads used to write the tables.}
+\item{ncores}{Not used. The tables are written with one thread.}
 
 \item{write_xlsx_file}{Also write the tables as \code{.xlsx}.}
 

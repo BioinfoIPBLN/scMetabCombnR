@@ -34,7 +34,8 @@ sc.compute.activity.score(
 \code{c("VISION", "AUCell")}.}
 
 \item{imputation}{Impute the matrix with \code{\link[=alra]{alra()}} before scoring. The
-scores are then computed on imputed, library-normalised log expression.}
+scores are then computed on imputed, library-normalised log expression.
+ALRA needs more than 100 cells and more than 100 genes.}
 
 \item{ncores}{Number of cores for the scores.}
 
@@ -48,7 +49,12 @@ metabolic pathways) or the path to a \code{.gmt} file.}
 \item{out.filepath}{Output folder. Nothing is written if \code{NULL}.}
 
 \item{out.filename}{Prefix of the output files; \code{"metabolism_score"} if
-\code{NULL}. With several methods the method name is appended.}
+\code{NULL}. The files with the scores are \verb{<out.filename>_<method>.txt} and
+\verb{<out.filename>_<method>_cell_types_collapsed.txt}. The tables of the
+test are \verb{<out.filename>_pvals.txt} and
+\verb{<out.filename>_final_table_cell_types_pvals.txt} with one method, and
+\verb{<out.filename>_<method>_pvals.txt} and
+\verb{<out.filename>_<method>_final_table_cell_types_pvals.txt} with several.}
 
 \item{num.permut}{Number of label permutations; \code{0} skips the test.}
 

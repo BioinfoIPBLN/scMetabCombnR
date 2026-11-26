@@ -1,3 +1,26 @@
+# scMetabCombnR 0.2.1
+
+Fixes found by running the code that the unit tests did not reach.
+
+- `save_results()` computed the mean scores per cell type from the columns
+  in the order in which they were given. For a score matrix with the cells
+  in another order than in the object, the scores per cell were stored
+  correctly and the means per cell type were wrong. The columns are now put
+  in the order of the object first. `sc.compute.activity.score()` was not
+  affected: it passes the scores in the order of the object.
+- With several methods, `sc.compute.activity.score()` wrote the scores to
+  files with the method twice in the name (`<out.filename>_vision_vision.txt`).
+  They are now `<out.filename>_<method>.txt` and
+  `<out.filename>_<method>_cell_types_collapsed.txt`, as with one method.
+- `imputation = TRUE` on 100 cells or genes or fewer stops with a message
+  that says so. Before, the error came from ALRA ("K must be smaller than
+  the min(m,n)").
+- New unit tests: the ALRA imputation, the `.xlsx` and `.RData` output of
+  all functions, GSVA through `sc.compute.activity.score()`, Seurat v3
+  assays, the `rle` and `sctransform` normalisations, the tables per sample
+  of `pathway_activity()` and the alignment output of `semantic_analyses()`.
+  The tests run 92% of the lines of the package (80% before).
+
 # scMetabCombnR 0.2.0
 
 The statistics change in this version, so results differ from 0.1.1.

@@ -7,18 +7,20 @@
 #'
 #' @param obj Seurat object whose identities are the cell types.
 #' @param signature_exp Matrix or data frame with gene sets in rows and cells
-#'   in columns.
+#'   in columns. The columns are put in the order of the cells of `obj` by
+#'   their names; if the names differ, they are matched by position, with a
+#'   message.
 #' @param out.filepath Output folder. Nothing is written if `NULL`.
 #' @param out.filename Prefix of the output files; `name` if `NULL`.
 #' @param name Label of the scoring method, appended to the file names.
-#' @param ncores Number of threads used to write the tables.
+#' @param ncores Not used. The tables are written with one thread.
 #' @param write_xlsx_file Also write the tables as `.xlsx`.
 #' @param write_envir Save the objects of the function to
 #'   `<out.filename>_<name>_globalenvir.RData`.
 #' @return The Seurat object with the scores added.
 #' @export
 save_results <- function(obj, signature_exp, out.filepath = NULL, out.filename = NULL, name = "output", ncores = 1, write_xlsx_file = F, write_envir = F){
-  signature_exp <- as.matrix(signature_exp)
+  signature_exp <- .align_scores(obj, signature_exp)
   obj <- .store_scores(obj, signature_exp, name)
   write_files <- !is.null(out.filepath)
   if(is.null(out.filename)){out.filename <- name}

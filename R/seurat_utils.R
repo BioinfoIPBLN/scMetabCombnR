@@ -61,19 +61,22 @@
   paste0("METABOLISM_", name)
 }
 
-.store_scores <- function(obj, scores, name){
+.align_scores <- function(obj, scores){
   scores <- as.matrix(scores)
-  if(!identical(colnames(scores), colnames(obj))){
-    if(ncol(scores) != ncol(obj)){
-      stop("The score matrix has ", ncol(scores), " cells and the Seurat object ", ncol(obj), ".", call. = FALSE)
-    }
-    if(setequal(colnames(scores), colnames(obj))){
-      scores <- scores[, colnames(obj), drop = FALSE]
-    } else {
-      message("The cell names of the scores differ from those of the Seurat object; the cells are matched by position.")
-      colnames(scores) <- colnames(obj)
-    }
+  if(identical(colnames(scores), colnames(obj))){return(scores)}
+  if(ncol(scores) != ncol(obj)){
+    stop("The score matrix has ", ncol(scores), " cells and the Seurat object ", ncol(obj), ".", call. = FALSE)
   }
+  if(setequal(colnames(scores), colnames(obj))){
+    return(scores[, colnames(obj), drop = FALSE])
+  }
+  message("The cell names of the scores differ from those of the Seurat object; the cells are matched by position.")
+  colnames(scores) <- colnames(obj)
+  scores
+}
+
+.store_scores <- function(obj, scores, name){
+  scores <- .align_scores(obj, scores)
   features <- make.unique(gsub("[_|]", "-", rownames(scores)))
   assay_name <- .score_assay_name(name)
   stored <- scores

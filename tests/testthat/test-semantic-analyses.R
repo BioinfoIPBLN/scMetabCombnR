@@ -23,6 +23,16 @@ test_that("the combined table has one block of columns per cell type, whatever i
   expect_true(all(result$pathways %in% result$table$NAMES))
   expect_identical(result$table$NAMES[result$table$any_cell_type_and_2_methods], result$pathways)
   expect_true(all(result$table$alpha_num_significant_methods %in% 0:2))
+  expect_false(anyNA(result$table$alpha_aucell))
+  expect_false(anyNA(result$table$alpha_pval_adj_permut_ssgsea))
+})
+
+test_that("the p-values are adjusted over all gene sets of each table", {
+  result <- quiet(semantic_analyses(inputs, overlap_number = 1, nCores = 1, gmtFile = data$gmt, name_similarity = FALSE,
+                                    gene_similarity = FALSE))
+  table <- as.data.frame(data.table::fread(inputs[["AUCell"]]), check.names = FALSE)
+  expected <- stats::p.adjust(table$alpha_pval_permut, "BH")[match(result$table$NAMES, table$Row.names)]
+  expect_equal(result$table$alpha_pval_adj_permut_aucell, expected)
 })
 
 test_that("the similarity by shared genes is the Jaccard index", {

@@ -2,14 +2,49 @@
 #'
 #' Thin wrappers around VISION, AUCell and GSVA (ssGSEA and GSVA), as used by
 #' scMetabolism. Sparse matrices are passed on as they are to VISION, AUCell
-#' and ssGSEA. GSVA with the Poisson kernel gives different scores for sparse
-#' and dense input, so `gsva_funct()` converts the matrix to a dense one.
+#' and ssGSEA; `gsva_funct()` converts the matrix to a dense one.
+#'
+#' `vision_funct()` scales the counts of each cell to the median library size
+#' and runs the scoring step of VISION (`calcSignatureScores()`). scMetabolism
+#' runs the whole `analyze()`, which also computes a latent space, projections
+#' and autocorrelations; the scores do not depend on them and are the same.
+#' The cells are not pooled, so there is one score per cell for any number of
+#' cells. VISION leaves out the gene sets with fewer than 5 genes in the
+#' matrix.
+#'
+#' AUCell scores a gene set by the share of its genes among the `aucMaxRank`
+#' highest-ranked genes of the cell. Genes that are not detected in a cell are
+#' ranked at random, so the window should not be larger than the number of
+#' genes detected in most cells; `aucell_funct()` reports how many cells fall
+#' short and warns if it is more than half. The cells are ranked and scored
+#' in blocks of 2,000, each with a seed taken from R's random number
+#' generator, so `set.seed()` before the call makes the AUCell scores
+#' reproducible, whatever the number of cores, and the ranks of all cells are
+#' never held in memory at once. Each block is converted to a dense matrix
+#' (about 0.6 GB for 38,000 genes) before it is ranked: forked processes that
+#' read blocks of a sparse matrix through DelayedArray can wait forever when
+#' the R session has used several threads before, for example in
+#' `data.table::fread()`.
+#'
+#' The Poisson kernel of GSVA is meant for integer counts. `gsva_funct()` uses
+#' it only if all values are whole numbers and the Gaussian kernel otherwise.
+#'
+#' The ssGSEA and GSVA scores of single cells follow the number of genes
+#' detected in the cell (Noureen et al. 2022); check them with
+#' [score_diagnostics()].
 #'
 #' @param countexp2 Expression matrix (dense or sparse) or data frame with
 #'   genes in rows and cells in columns.
 #' @param ncores Number of cores.
 #' @param gmtFile Path to a GMT file with the gene sets.
+#' @param aucMaxRank Number of highest-ranked genes of each cell that AUCell
+#'   looks at. If `NULL`, the default of AUCell: 5% of the genes of the matrix.
+#' @param kcdf Kernel of GSVA, `"Poisson"` or `"Gaussian"`. If `NULL`, chosen
+#'   from the data as described above.
 #' @return A matrix with gene sets in rows and cells in columns.
+#' @references Noureen N, Ye Z, Chen Y, Wang X, Zheng S (2022).
+#'   Signature-scoring methods developed for bulk samples are not adequate for
+#'   cancer single-cell RNA sequencing data. eLife 11:e71994.
 #' @name scoring_methods
 NULL
 
@@ -26,26 +61,52 @@ vision_funct <- function(countexp2,ncores,gmtFile){
 
     n.umi <- Matrix::colSums(countexp2)
     scaled_counts <- Matrix::t(Matrix::t(countexp2) / n.umi) * median(n.umi)
-    vis <- VISION::Vision(scaled_counts, signatures = gmtFile)
+    vis <- VISION::Vision(scaled_counts, signatures = gmtFile, pool = FALSE)
     old <- options(mc.cores = ncores)
     on.exit(options(old), add = TRUE)
-    vis <- VISION::analyze(vis)
+    vis <- VISION::calcSignatureScores(vis, sig_gene_importance = FALSE)
 
     as.matrix(t(vis@SigScores))
 }
 
 #' @rdname scoring_methods
 #' @export
-aucell_funct <- function(countexp2,ncores,gmtFile){
+aucell_funct <- function(countexp2,ncores,gmtFile,aucMaxRank = NULL){
     countexp2 <- .score_input(countexp2)
+    if(is.null(aucMaxRank)){aucMaxRank <- ceiling(0.05 * nrow(countexp2))}
+    detected <- Matrix::colSums(countexp2 > 0)
+    short <- mean(detected < aucMaxRank)
+    message(sprintf("AUCell looks at the %d highest-ranked genes of each cell; %.0f%% of the cells have fewer detected genes (median %d).",
+                    as.integer(aucMaxRank), 100 * short, as.integer(median(detected))))
+    if(short > 0.5){
+      warning("More than half of the cells have fewer detected genes than 'aucMaxRank' (", aucMaxRank,
+              "), so part of each AUCell score comes from genes ranked at random. Consider a smaller 'aucMaxRank'.",
+              call. = FALSE)
+    }
 
-    cells_rankings <- AUCell::AUCell_buildRankings(countexp2,
-                                                   BPPARAM = BiocParallel::MulticoreParam(workers = ncores),
-                                                   plotStats = F)
     geneSets <- GSEABase::getGmt(gmtFile)
-    cells_AUC <- AUCell::AUCell_calcAUC(geneSets, cells_rankings)
-
-    as.matrix(AUCell::getAUC(cells_AUC))
+    chunks <- split(seq_len(ncol(countexp2)), ceiling(seq_len(ncol(countexp2)) / 2000))
+    seeds <- sample.int(.Machine$integer.max, length(chunks))
+    score_chunk <- function(k){
+      .with_seed(seeds[k], {
+        rankings <- AUCell::AUCell_buildRankings(as.matrix(countexp2[, chunks[[k]], drop = FALSE]),
+                                                 plotStats = FALSE, verbose = FALSE)
+        as.matrix(AUCell::getAUC(AUCell::AUCell_calcAUC(geneSets, rankings, aucMaxRank = aucMaxRank,
+                                                        verbose = FALSE)))
+      })
+    }
+    cores <- min(.safe_cores(ncores), length(chunks))
+    parts <- if(cores > 1L){
+      parallel::mclapply(seq_along(chunks), score_chunk, mc.cores = cores)
+    } else {
+      lapply(seq_along(chunks), score_chunk)
+    }
+    failed <- !vapply(parts, is.matrix, logical(1))
+    if(any(failed)){
+      stop("AUCell failed in ", sum(failed), " of ", length(parts), " parallel jobs: ",
+           paste(utils::head(unique(unlist(lapply(parts[failed], as.character))), 1), collapse = ""), call. = FALSE)
+    }
+    do.call(cbind, parts)
 }
 
 #' @rdname scoring_methods
@@ -68,14 +129,18 @@ ssgsea_funct <- function(countexp2,ncores,gmtFile){
 
 #' @rdname scoring_methods
 #' @export
-gsva_funct <- function(countexp2,ncores,gmtFile){
+gsva_funct <- function(countexp2,ncores,gmtFile,kcdf = NULL){
     countexp2 <- as.matrix(countexp2)
+    if(is.null(kcdf)){
+      kcdf <- if(all(countexp2 == round(countexp2))) "Poisson" else "Gaussian"
+    }
+    message("GSVA kernel: ", kcdf)
 
     geneSets <- GSEABase::getGmt(gmtFile)
     gsva_param <- GSVA::gsvaParam(
       exprData = countexp2,
       geneSets = geneSets,
-      kcdf = "Poisson"
+      kcdf = kcdf
     )
     gsva_es <- GSVA::gsva(
       param = gsva_param,
@@ -85,10 +150,10 @@ gsva_funct <- function(countexp2,ncores,gmtFile){
     as.matrix(gsva_es)
 }
 
-.score_cells <- function(method, x, ncores, gmtFile){
+.score_cells <- function(method, x, ncores, gmtFile, aucMaxRank = NULL){
   switch(method,
          VISION = vision_funct(x, ncores, gmtFile),
-         AUCell = aucell_funct(x, ncores, gmtFile),
+         AUCell = aucell_funct(x, ncores, gmtFile, aucMaxRank = aucMaxRank),
          ssGSEA = ssgsea_funct(x, ncores, gmtFile),
          gsva = gsva_funct(x, ncores, gmtFile),
          stop("Unknown scoring method: ", method, call. = FALSE))

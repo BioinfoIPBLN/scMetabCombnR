@@ -9,9 +9,16 @@ one R package:
 - the **per-cell gene-set scores** of scMetabolism (Wu et al. 2022): VISION,
   AUCell, ssGSEA and GSVA.
 
-Both run on any GMT file, so the analysis is not limited to metabolism. The
-package adds a table that puts the scoring methods side by side, a comparison
-of the significant gene sets by the genes they share, and dot and box plots.
+Both run on any GMT file, so the analysis is not limited to metabolism. On top
+of them the package gives:
+
+- a comparison of two conditions with **samples as the unit**
+  (`condition_contrast()`);
+- effect sizes between cell types and whether they repeat in every sample
+  (`cell_type_effects()`);
+- a check of whether scores follow the number of detected genes
+  (`score_diagnostics()`);
+- the scoring methods side by side (`combine_methods()`).
 
 This is a development version. Function names and outputs may still change.
 
@@ -40,140 +47,152 @@ Human gene symbols are expected.
 ## Workflow
 
 The input is a Seurat object whose identities (`Idents()`) are the cell types.
+If the data come from several samples, keep the sample of each cell in the
+metadata: the sample is the unit for any comparison between conditions.
 
 ```r
 library(scMetabCombnR)
 library(Seurat)
 
 seu <- readRDS("seurat_object.rds")
-cell_types <- as.character(Idents(seu))
 ```
 
-### 1. Normalise
-
-Genes detected in at least 75% of the cells of every cell type are used as
-reference to compute scran deconvolution size factors.
+### 1. Score the gene sets
 
 ```r
-norm <- sc.normalize(seu, method = "deconvolution",
-                     rate_minimal_detection = 0.75, outDir = "normalised")
-```
-
-The normalised matrix is returned (sparse). With `outDir` it is also written
-to `normalised/Deconvolution_umi.rds`, next to a box plot of the relative
-expression of the reference genes per cell type
-(`deconvolution_ratio_distribution.pdf`). The other methods are
-`"upper_quartile"`, `"tmm"`, `"rle"` and `"sctransform"`.
-
-### 2. Score the gene sets and test them
-
-```r
-obj <- CreateSeuratObject(counts = norm)
-obj$cell_type <- cell_types
-Idents(obj) <- cell_types
-
-obj <- sc.compute.activity.score(obj, method = "AUCell",
+set.seed(1)
+seu <- sc.compute.activity.score(seu, method = "AUCell",
                                  metabolism.type = "KEGG",
                                  ncores = 8, num.permut = 1000,
                                  out.filepath = "scores",
-                                 out.filename = "kegg_aucell")
+                                 out.filename = "kegg")
 ```
 
-`method` is `"VISION"`, `"AUCell"`, `"ssGSEA"`, `"gsva"`, or `"combined"` to
-run VISION, AUCell and ssGSEA one after the other. `metabolism.type` is
-`"KEGG"`, `"REACTOME"` or the path to a `.gmt` file.
+`method` is one or several of `"VISION"`, `"AUCell"`, `"ssGSEA"` and `"gsva"`;
+`"combined"` stands for VISION and AUCell. `metabolism.type` is `"KEGG"`,
+`"REACTOME"` or the path to a `.gmt` file. Gene sets with fewer than 10 or
+more than 500 genes detected in the data are not scored (`min.genes`,
+`max.genes`).
 
 The scores of each method are stored in the object as an assay named
 `METABOLISM_<method>`, and the tables per cell type in
-`obj@misc$scMetabCombnR`. Read them with:
+`obj@misc$scMetabCombnR`:
 
 ```r
-scores <- metabolism_scores(obj)          # gene sets x cells
-tables <- metabolism_results(obj)         # $score_collapsed_cell_type, $pvals
-metabolism_methods(obj)                   # methods stored in the object
+scores <- metabolism_scores(seu)     # gene sets x cells
+tables <- metabolism_results(seu)    # gene sets x cell types
+metabolism_gene_sets(seu)            # which gene sets were scored
 ```
 
-If `out.filepath` is given, the same tables are written there:
-
-| File | Content |
+| Table | Content |
 | --- | --- |
-| `<out.filename>_<method>.txt` | score of every gene set in every cell |
-| `<out.filename>_<method>_cell_types_collapsed.txt` | mean score per cell type |
-| `<out.filename>_pvals.txt` | permutation p-value per gene set and cell type |
-| `<out.filename>_final_table_cell_types_pvals.txt` | mean scores and p-values together |
+| `score_collapsed_cell_type` | mean score in the cell type |
+| `effect_size` | difference to the other cells, in pooled standard deviations |
+| `zscore` | distance from the mean expected under shuffled labels |
+| `pvals` | permutation p-value, two-sided, never zero |
+| `padj` | adjusted over the gene sets within the cell type |
 
-The tables are comma-separated. Without `out.filepath` nothing is written.
-Call `set.seed()` before the function to make the p-values reproducible.
+With `out.filepath` the tables are also written there (comma-separated):
+`<out.filename>_<method>.txt` (scores per cell),
+`<out.filename>_<method>_cell_types_collapsed.txt`,
+`<out.filename>_pvals.txt` and
+`<out.filename>_final_table_cell_types_pvals.txt` (all tables per cell type
+together).
 
-### 3. Plot
-
-```r
-top <- names(sort(rowSums(metabolism_scores(obj)), decreasing = TRUE))[1:20]
-DotPlot.metabolism(obj, pathway = top, phenotype = "cell_type", norm = "y")
-BoxPlot.metabolism(obj, pathway = top[1:10], phenotype = "cell_type", ncol = 1)
-```
-
-### 4. Combine the methods
-
-After running VISION, AUCell and ssGSEA into the same folder:
+### 2. Check the scores
 
 ```r
-semantic_analyses(
-  input = list.files("scores", pattern = "_final_table_cell_types_pvals.txt$",
-                     full.names = TRUE),
-  gmtFile = system.file("extdata", "KEGG_metabolism_nc.gmt",
-                        package = "scMetabCombnR"),
-  overlap_number = 2, nCores = 8,
-  out.filepath = "scores", out.filename = "combined",
-  name_similarity = FALSE)
+diagnostic <- score_diagnostics(seu)
+summary(diagnostic$cor_detected_within)
 ```
 
-`combined_pvals_2_out_of_3.txt` holds, for every gene set that is significant
-in at least `overlap_number` methods, the scores, p-values and adjusted
-p-values of each method and the number of methods that are significant in each
-cell type. The gene sets are then clustered by the Jaccard index of their
-genes. `name_similarity = TRUE` also clusters them by pairwise alignment of
-their names. The dendrograms and heat maps go to one file,
-`combined_similarity_plots.pdf`.
+A score that correlates with the number of detected genes per cell measures
+sequencing depth or RNA content. This is known for ssGSEA and GSVA scores of
+single cells (Noureen et al. 2022). AUCell reports, when it runs, how many
+cells have fewer detected genes than its window (`aucMaxRank`); in those cells
+part of the score comes from genes ranked at random.
 
-### 5. Pathway activity per cell type
-
-The original statistic of Xiao et al. (2019), with its gene filters:
+### 3. Compare conditions, with samples as the unit
 
 ```r
-activity <- pathway_activity(matrix_UMI_norm = norm,
-                             gmtFile = system.file("extdata", "KEGG_metabolism_nc.gmt",
-                                                   package = "scMetabCombnR"),
-                             outDir = "pathway_activity", out.filename = "kegg",
-                             label_cells = cell_types, num_perm = 5000, cores = 8)
+contrast <- condition_contrast(seu, condition = "phase", sample = "sample")
+head(contrast[order(contrast$p_value), ])
 ```
 
-It returns the activity and p-value tables and the genes that entered each
-gene set. With `outDir` it also writes the tables, a heat map, a violin plot
-and one PDF with a bar plot per gene set. `locasale_gsea_funct()` is the
-former name of the function and still works.
+For every cell type the scores are averaged per sample and the sample means
+are compared between the two conditions with limma. This is the test to
+report for a comparison between conditions. For a paired design give the
+donor as `block`.
 
-## How the p-values are computed
+### 4. Differences between cell types
 
-Both `sc.compute.activity.score()` and `pathway_activity()` use the test of
-Xiao et al. (2019). The statistic of a gene set in a cell type is the weighted
-mean, over its genes, of the mean expression of the gene in that cell type
-divided by its average across cell types. A gene weighs the reciprocal of the
-number of gene sets that contain it. The cell-type labels are shuffled and the
-p-value is the fraction of shuffles with a more extreme statistic, on the side
-of the observed value (above or below 1).
+```r
+effects <- cell_type_effects(seu, sample = "sample")
+top <- top_gene_sets(seu, n = 20)
+DotPlot.metabolism(seu, pathway = top, phenotype = "cell_type", norm = "y")
+BoxPlot.metabolism(seu, pathway = top[1:10], phenotype = "cell_type", ncol = 1)
+```
 
-Three consequences:
+`cell_type_effects()` gives the effect size of every gene set in every cell
+type and the number of samples in which the difference has the same sign.
+`top_gene_sets()` ranks by effect size: scores of different gene sets are not
+on a common scale, so their size or sum does not say which gene sets matter.
 
-- In `sc.compute.activity.score()` the p-values are computed from the
-  expression matrix, not from the VISION, AUCell or ssGSEA scores. The test is
-  the same for every scoring method, so it is run once and every method gets
-  the same p-values.
-- `pathway_activity()` applies the gene filters of the original pipeline
-  (genes detected in every cell type, outlying ratios removed);
-  `sc.compute.activity.score()` does not.
-- Single cells are the unit that is shuffled. Samples or donors are not taken
-  into account.
+### 5. Several scoring methods
+
+```r
+seu <- sc.compute.activity.score(seu, method = c("AUCell", "ssGSEA"),
+                                 metabolism.type = "KEGG", ncores = 8)
+side_by_side <- combine_methods(seu)
+```
+
+One row per gene set and cell type with the values of every method, the
+number of methods with an adjusted p-value below 0.05 and whether all methods
+agree on the direction. Agreement between methods is a description, not a
+test. `semantic_analyses()` does the same from the written tables and
+clusters the gene sets by the genes they share.
+
+### 6. Pathway activity of Xiao et al. (2019)
+
+```r
+norm <- sc.normalize(seu, method = "deconvolution", rate_minimal_detection = 0.75)
+
+set.seed(1)
+activity <- pathway_activity(norm, gmtFile = "KEGG",
+                             label_cells = as.character(Idents(seu)),
+                             sample = seu$sample,
+                             num_perm = 5000, cores = 8,
+                             outDir = "pathway_activity", out.filename = "kegg")
+```
+
+`sc.normalize()` takes the genes detected in at least 75% of the cells of
+every cell type as reference and computes scran size factors on them, within
+cell types. `pathway_activity()` returns the activity, p-value, adjusted
+p-value and z-score of every gene set in every cell type, the genes that
+entered each gene set and, with `sample`, in how many samples the activity is
+on the same side of 1. With `outDir` it also writes the tables and plots.
+
+## How to read the p-values
+
+- **Cells as the unit.** The p-values of `sc.compute.activity.score()` and
+  `pathway_activity()` come from shuffling the cell-type labels of single
+  cells. Cells of one sample are not independent, so these p-values describe
+  the data set at hand. With tens of thousands of cells most gene sets get a
+  small p-value; use the effect size and the consistency over samples to
+  judge a difference between cell types.
+- **Samples as the unit.** `condition_contrast()` is the test for a
+  comparison between conditions. With three samples per condition it detects
+  only large and consistent differences.
+- **Two-sided.** The p-value of Xiao et al. (2019) is one-sided, on the side
+  where the observed value falls. On data without any difference it is below
+  0.05 in about 10% of the tests. The default here is two-sided;
+  `alternative = "observed.direction"` gives the original.
+- **Never zero.** A p-value from `m` shuffles is `(b + 1) / (m + 1)`
+  (Phipson & Smyth 2010) and cannot be smaller than `2 / (m + 1)`. With
+  thousands of gene sets, rank them by `zscore` or `effect_size`.
+- **Each method on its own scores.** Until version 0.1.1 the p-values of
+  `sc.compute.activity.score()` were computed from the expression matrix and
+  were the same for every scoring method.
 
 ## Gene sets
 
@@ -192,11 +211,13 @@ a licence from KEGG. See `inst/extdata/README.md`.
 
 ## Resources
 
-The expression matrix stays sparse. The permutation test computes the mean
-expression of every gene per cell type once per permutation and derives all
-gene sets from it, so its cost does not grow with the number of gene sets.
-ssGSEA and GSVA convert the matrix to a dense one inside GSVA, which for
-50,000 cells and 38,000 genes is about 15 GB.
+The expression matrix stays sparse. The permutation test of
+`pathway_activity()` computes the mean expression of every gene per cell type
+once per permutation and derives all gene sets from it, so its cost does not
+grow with the number of gene sets. AUCell ranks and scores the cells in blocks
+of 2,000 on the requested cores; each worker holds one dense block (about
+0.6 GB for 38,000 genes). ssGSEA and GSVA convert the whole matrix to a dense
+one inside GSVA, which for 50,000 cells and 38,000 genes is about 15 GB.
 
 Scoring and permutations run in parallel with forked processes (`ncores`,
 `ncores.permut`), so more than one core needs Linux or macOS.
@@ -218,7 +239,7 @@ The package builds on code from:
 
 Please cite the papers of the methods you use: VISION (DeTomaso et al. 2019),
 AUCell (Aibar et al. 2017), GSVA and ssGSEA (Hänzelmann et al. 2013; Barbie et
-al. 2009), scran (Lun et al. 2016).
+al. 2009), scran (Lun et al. 2016), limma (Ritchie et al. 2015).
 
 ## Licence
 

@@ -48,3 +48,24 @@ num_of_pathways <- function (gmtFile, overlapgenes){
   }
   gmtFile
 }
+
+.filter_gmt <- function(gmtFile, detected_genes, min.genes, max.genes){
+  lines <- readLines(gmtFile)
+  fields <- strsplit(lines, "\t")
+  names_sets <- vapply(fields, `[`, character(1), 1)
+  if(anyDuplicated(names_sets)){
+    stop("The GMT file has repeated gene-set names, for example: ",
+         names_sets[duplicated(names_sets)][1], call. = FALSE)
+  }
+  genes <- lapply(fields, function(f) unique(f[-(1:2)]))
+  sizes <- data.frame(gene_set = names_sets, n_genes = lengths(genes),
+                      n_detected = vapply(genes, function(g) sum(g %in% detected_genes), numeric(1)),
+                      stringsAsFactors = FALSE)
+  sizes$kept <- sizes$n_detected >= min.genes & sizes$n_detected <= max.genes
+  if(!any(sizes$kept)){
+    stop("No gene set has between ", min.genes, " and ", max.genes, " detected genes.", call. = FALSE)
+  }
+  filtered <- tempfile(fileext = ".gmt")
+  writeLines(lines[sizes$kept], filtered)
+  list(file = filtered, sizes = sizes)
+}

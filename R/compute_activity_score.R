@@ -1,71 +1,108 @@
-#' Per-cell pathway scores and permutation p-values per cell type
+#' Per-cell pathway scores, means per cell type and permutation tests
 #'
 #' Scores every gene set in every cell with VISION, AUCell, ssGSEA or GSVA
-#' (as scMetabolism does), averages the scores per cell type, and attaches a
-#' permutation p-value to every gene set and cell type.
+#' (as scMetabolism does) and summarises the scores per cell type: mean score,
+#' effect size against the other cells, and a permutation p-value.
 #'
-#' The p-values do not come from the scores. They come from the pathway
-#' activity of Xiao et al. (2019), computed on the expression matrix: the
-#' weighted mean, over the genes of the set, of the mean expression of each
-#' gene in the cell type relative to its average across cell types. The
-#' cell-type labels are shuffled `num.permut` times and the p-value is the
-#' fraction of shuffles with a more extreme activity, on the side of the
-#' observed value. The same test is therefore run whichever scoring method is
-#' chosen, and the results differ between methods only through the random
-#' shuffles.
+#' Each scoring method is tested on its own scores. The statistic is the mean
+#' score of the gene set in the cell type; the cell-type labels are shuffled
+#' `num.permut` times and the p-value is `(b + 1) / (m + 1)`, where `m` is the
+#' number of shuffles and `b` the number of shuffles with a mean at least as
+#' extreme as the observed one (Phipson and Smyth 2010). By default the
+#' p-value is two-sided. The p-values are adjusted over the gene sets within
+#' each cell type (Benjamini-Hochberg).
+#'
+#' A p-value from `m` shuffles cannot be smaller than `2 / (m + 1)`, so with
+#' thousands of gene sets few of them can pass the adjustment unless many
+#' reach that floor. The `zscore` table does not have this limit: it is the
+#' distance of the observed mean from its expectation under shuffling, in
+#' standard deviations of the mean of a shuffled group, and can be used to
+#' rank the gene sets.
+#'
+#' Single cells are the unit that is shuffled. Cells of one sample are not
+#' independent, so with many cells almost every gene set gets a small
+#' p-value: read these p-values as a description of the data set at hand, not
+#' as evidence that would hold in other samples. The effect size (difference
+#' between the mean score in the cell type and in the other cells, in pooled
+#' standard deviations) says how large a difference is. To compare conditions
+#' with samples as the unit, use [condition_contrast()]; to see whether a
+#' cell-type difference holds in every sample, use [cell_type_effects()].
+#'
+#' Gene sets with fewer than `min.genes` or more than `max.genes` genes
+#' detected in the data are not scored. Small gene sets give unstable scores
+#' and very large ones are unspecific; 10 to 500 is the range used by the
+#' authors of GSVA.
 #'
 #' The expression matrix is the `counts` of the assay, used as it is and kept
-#' sparse. To follow Xiao et al. (2019), build the object from the matrix
-#' given by [sc.normalize()]. The test is the one of [pathway_activity()]
-#' without its gene filters, so it is run once and its p-values are attached
-#' to every scoring method.
+#' sparse. The pathway activity of Xiao et al. (2019), which is computed from
+#' the expression of the genes and not from scores, is in
+#' [pathway_activity()].
 #'
 #' The permutations are drawn from R's random number generator, so
 #' `set.seed()` before the call makes the p-values reproducible, whatever the
 #' number of cores.
 #'
 #' @param obj Seurat object whose identities (`Idents()`) are the cell types.
-#' @param method `"VISION"`, `"AUCell"`, `"ssGSEA"`, `"gsva"`, or
-#'   `"combined"` to run VISION, AUCell and ssGSEA one after the other.
-#' @param imputation Impute the matrix with [alra()] before scoring.
+#' @param method One or several of `"VISION"`, `"AUCell"`, `"ssGSEA"` and
+#'   `"gsva"`, without regard to case. `"combined"` stands for
+#'   `c("VISION", "AUCell")`.
+#' @param imputation Impute the matrix with [alra()] before scoring. The
+#'   scores are then computed on imputed, library-normalised log expression.
 #' @param ncores Number of cores for the scores.
 #' @param metabolism.type `"KEGG"` (85 metabolic pathways), `"REACTOME"` (82
 #'   metabolic pathways) or the path to a `.gmt` file.
-#' @param only.imp Stop after the imputation.
+#' @param only.imp Stop after the imputation and return the imputed matrix.
 #' @param imp.filepath Folder where the imputed matrix is written.
 #' @param out.filepath Output folder. Nothing is written if `NULL`.
 #' @param out.filename Prefix of the output files; `"metabolism_score"` if
-#'   `NULL`. With `method = "combined"` the method name is appended.
-#' @param num.permut Number of label permutations.
+#'   `NULL`. With several methods the method name is appended.
+#' @param num.permut Number of label permutations; `0` skips the test.
 #' @param ncores.permut Number of cores for the permutations; `ncores` if
 #'   `NULL`.
 #' @param write_xlsx_file Also write the tables as `.xlsx`.
 #' @param write_envir Save the objects of the function to `.RData` files in
 #'   `out.filepath`.
-#' @param verbose Kept for compatibility and ignored; the log of the
-#'   permutations per gene set is no longer written.
+#' @param verbose Kept for compatibility and ignored.
 #' @param assay Assay with the counts.
+#' @param min.genes,max.genes Smallest and largest number of detected genes of
+#'   a gene set for it to be scored.
+#' @param aucMaxRank Window of AUCell, see [aucell_funct()].
+#' @param alternative `"two.sided"`, or `"observed.direction"` for the
+#'   one-sided p-value of Xiao et al. (2019), taken on the side where the
+#'   observed value falls. The latter is below 0.05 in about 10% of the tests
+#'   when there is no difference.
 #' @return The Seurat object with one assay `METABOLISM_<method>` per scoring
-#'   method (gene sets by cells) and, in `obj@misc$scMetabCombnR`, the mean
-#'   score per cell type and the p-values of each method. Read them with
-#'   [metabolism_scores()] and [metabolism_results()]. If `out.filepath` is
-#'   given, the same tables are written there.
+#'   method (gene sets by cells) and, in `obj@misc$scMetabCombnR`, the tables
+#'   of each method: `score_collapsed_cell_type`, `effect_size`, `zscore`,
+#'   `pvals` and `padj`, all with gene sets in rows and cell types in columns.
+#'   Read them
+#'   with [metabolism_scores()] and [metabolism_results()];
+#'   [metabolism_gene_sets()] lists the gene sets with their number of
+#'   detected genes and whether they were scored. If `out.filepath` is given,
+#'   the tables are also written there.
 #' @references Wu Y, Yang S, Ma J, et al. (2022). Spatiotemporal immune
 #'   landscape of colorectal cancer liver metastasis at single-cell level.
 #'   Cancer Discov 12:134-153.
 #'
-#'   Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the tumor
-#'   microenvironment at single cell resolution. Nat Commun 10:3763.
+#'   Phipson B, Smyth GK (2010). Permutation p-values should never be zero:
+#'   calculating exact p-values when permutations are randomly drawn. Stat
+#'   Appl Genet Mol Biol 9:Article 39.
+#'
+#'   Haenzelmann S, Castelo R, Guinney J (2013). GSVA: gene set variation
+#'   analysis for microarray and RNA-seq data. BMC Bioinformatics 14:7.
 #' @export sc.compute.activity.score
-sc.compute.activity.score <- function(obj, method = "combined", imputation = F, ncores = 5, metabolism.type = "KEGG", only.imp = F, imp.filepath = NULL, out.filepath = NULL, out.filename = NULL, num.permut = 1000, ncores.permut = NULL, write_xlsx_file = FALSE, write_envir = FALSE, verbose = FALSE, assay = "RNA"){
+sc.compute.activity.score <- function(obj, method = "AUCell", imputation = F, ncores = 5, metabolism.type = "KEGG", only.imp = F, imp.filepath = NULL, out.filepath = NULL, out.filename = NULL, num.permut = 1000, ncores.permut = NULL, write_xlsx_file = FALSE, write_envir = FALSE, verbose = FALSE, assay = "RNA", min.genes = 10, max.genes = 500, aucMaxRank = NULL, alternative = c("two.sided", "observed.direction")){
+  alternative <- match.arg(alternative)
   if(is.null(ncores.permut)){ncores.permut <- ncores}
   if(is.null(out.filename)){out.filename <- "metabolism_score"}
-  valid_methods <- c("combined","VISION","AUCell","ssGSEA","gsva")
-  if(is.na(match(tolower(method), tolower(valid_methods)))){
-    stop("'method' must be one of: ", paste(valid_methods, collapse = ", "), call. = FALSE)
+  valid_methods <- c("VISION","AUCell","ssGSEA","gsva")
+  if(any(tolower(method) == "combined")){
+    method <- unique(c(method[tolower(method) != "combined"], "VISION", "AUCell"))
   }
-  method <- valid_methods[match(tolower(method), tolower(valid_methods))]
-  methods_to_run <- if(method == "combined") c("VISION","AUCell","ssGSEA") else method
+  if(anyNA(match(tolower(method), tolower(valid_methods)))){
+    stop("'method' must be \"combined\" or one or several of: ", paste(valid_methods, collapse = ", "), call. = FALSE)
+  }
+  methods_to_run <- valid_methods[sort(unique(match(tolower(method), tolower(valid_methods))))]
   if("VISION" %in% methods_to_run){
     .need("VISION", "for the VISION scores (remotes::install_github(\"YosefLab/VISION\"))")
   }
@@ -81,8 +118,12 @@ sc.compute.activity.score <- function(obj, method = "combined", imputation = F, 
   } else {
     .need("rsvd", "for the ALRA imputation")
     message("Imputation with ALRA...")
-    result.completed <- alra(as.matrix(countexp))
-    countexp2 <- result.completed[[3]]; row.names(countexp2) <- row.names(countexp)
+    if(any(Matrix::colSums(countexp) == 0)){
+      stop("ALRA cannot impute cells without counts; remove them first.", call. = FALSE)
+    }
+    result.completed <- alra(normalize_data(t(as.matrix(countexp))))
+    countexp2 <- t(result.completed[[3]])
+    dimnames(countexp2) <- dimnames(countexp)
 
     if(!is.null(imp.filepath)){
       message("Writing the imputed matrix to ", file.path(imp.filepath,"obj_alra_imputation.umi"))
@@ -94,41 +135,53 @@ sc.compute.activity.score <- function(obj, method = "combined", imputation = F, 
     }
   }
 
-  filename_of <- function(name) if(method == "combined") paste0(out.filename,"_",name) else out.filename
-  for (single_method in methods_to_run){
-    name <- tolower(single_method)
-    message("Scores with ", single_method, "...")
-    signature_exp <- .timed(.score_cells(single_method, countexp2, ncores, gmtFile), paste("for", single_method))
-    obj <- save_results(obj,signature_exp,out.filepath,filename_of(name),name,ncores,write_xlsx_file,write_envir)
+  gene_sets <- .filter_gmt(gmtFile, rownames(countexp2)[Matrix::rowSums(countexp2 != 0) > 0], min.genes, max.genes)
+  on.exit(unlink(gene_sets$file), add = TRUE)
+  message(sum(gene_sets$sizes$kept), " of ", nrow(gene_sets$sizes), " gene sets have between ", min.genes,
+          " and ", max.genes, " detected genes and are scored.")
+  if(any(c("ssGSEA", "gsva") %in% methods_to_run)){
+    message("ssGSEA and GSVA scores of single cells follow the number of detected genes per cell; ",
+            "check them with score_diagnostics().")
   }
-  rm(signature_exp)
 
   cell_labels <- as.character(SeuratObject::Idents(obj))
-  if(length(cell_labels) == 0 || num.permut < 1){return(obj)}
-  message("Permutation test: ", num.permut, " permutations of the cell-type labels")
-  test <- .timed(.activity_test(countexp2, cell_labels, gmtPathways(gmtFile), n_perm = num.permut,
-                                cores = ncores.permut, filtered = FALSE),
-                 "in the permutations")
-  pvals_all <- .perm_pvalue(test)
-
-  for (name in tolower(methods_to_run)){
+  filename_of <- function(name) if(length(methods_to_run) > 1) paste0(out.filename,"_",name) else out.filename
+  for (single_method in methods_to_run){
+    name <- tolower(single_method)
     filename <- filename_of(name)
-    scored <- rownames(obj@misc$scMetabCombnR$results[[name]]$score_collapsed_cell_type)
-    matrix_pvalues <- as.data.frame(pvals_all[match(scored, rownames(pvals_all)), , drop = FALSE],
-                                    check.names = FALSE)
-    rownames(matrix_pvalues) <- scored
-    obj@misc$scMetabCombnR$results[[name]]$pvals <- matrix_pvalues
+    message("Scores with ", single_method, "...")
+    signature_exp <- .timed(.score_cells(single_method, countexp2, ncores, gene_sets$file, aucMaxRank = aucMaxRank),
+                            paste("for", single_method))
+    obj <- save_results(obj,signature_exp,out.filepath,filename,name,ncores,write_xlsx_file,write_envir)
+    obj@misc$scMetabCombnR$gene_sets <- gene_sets$sizes
+    obj@misc$scMetabCombnR$gene_set_file <- gmtFile
+
+    test <- .timed(.score_test(signature_exp, cell_labels, n_perm = num.permut, cores = ncores.permut),
+                   paste("in the test of", single_method))
+    tables <- list(effect_size = as.data.frame(test$effect, check.names = FALSE),
+                   zscore = as.data.frame(test$z, check.names = FALSE))
+    if(num.permut >= 1){
+      pvals <- .perm_pvalue(test, alternative)
+      tables$pvals <- as.data.frame(pvals, check.names = FALSE)
+      tables$padj <- as.data.frame(.adjust_by_column(pvals), check.names = FALSE)
+    }
+    obj@misc$scMetabCombnR$results[[name]][names(tables)] <- tables
     if(is.null(out.filepath)){next}
 
-    .write_table(matrix_pvalues, file.path(out.filepath,paste0(filename,"_pvals.txt")))
-    if(write_xlsx_file){.write_xlsx(matrix_pvalues, file.path(out.filepath,paste0(filename,"_pvals.xlsx")))}
-
-    pvals_named <- matrix_pvalues
-    colnames(pvals_named) <- paste0(colnames(pvals_named),"_pval_permut")
-    df_final <- merge(obj@misc$scMetabCombnR$results[[name]]$score_collapsed_cell_type,
-                      pvals_named,
-                      by = 'row.names', all = TRUE)
-    df_final <- df_final[,sort(colnames(df_final))]
+    if(num.permut >= 1){
+      .write_table(tables$pvals, file.path(out.filepath,paste0(filename,"_pvals.txt")))
+      if(write_xlsx_file){.write_xlsx(tables$pvals, file.path(out.filepath,paste0(filename,"_pvals.xlsx")))}
+    }
+    suffix <- c(effect_size = "_effect_size", zscore = "_zscore", pvals = "_pval_permut", padj = "_padj")
+    df_final <- obj@misc$scMetabCombnR$results[[name]]$score_collapsed_cell_type
+    for(table_name in names(tables)){
+      named <- tables[[table_name]]
+      colnames(named) <- paste0(colnames(named), suffix[[table_name]])
+      df_final <- cbind(df_final, named[rownames(df_final), , drop = FALSE])
+    }
+    df_final <- data.frame(Row.names = rownames(df_final), df_final, check.names = FALSE, stringsAsFactors = FALSE)
+    df_final <- df_final[order(df_final$Row.names), sort(colnames(df_final)), drop = FALSE]
+    rownames(df_final) <- NULL
     .write_table(df_final, file.path(out.filepath,paste0(filename,"_final_table_cell_types_pvals.txt")))
     if(write_xlsx_file){.write_xlsx(df_final, file.path(out.filepath,paste0(filename,"_final_table_cell_types_pvals.xlsx")))}
     if(write_envir){

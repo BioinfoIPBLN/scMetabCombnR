@@ -2,7 +2,7 @@
 % Please edit documentation in R/semantic_analyses.R
 \name{semantic_analyses}
 \alias{semantic_analyses}
-\title{Combine the methods and compare the significant pathways}
+\title{Combine the tables of the methods and compare the gene sets}
 \usage{
 semantic_analyses(
   input,
@@ -61,11 +61,16 @@ written there.
 }
 \description{
 Reads the \verb{*_final_table_cell_types_pvals.txt} tables written by
-\code{\link[=sc.compute.activity.score]{sc.compute.activity.score()}} for VISION, AUCell and ssGSEA, keeps the gene
-sets with a permutation p-value below 0.05 in any cell type in at least
-\code{overlap_number} of the tables, adjusts the p-values of the kept gene sets
-(Benjamini-Hochberg, per column) and counts, per cell type, the methods
-with an adjusted p-value below 0.05. The gene sets that pass are then
-compared with each other in two ways: pairwise alignment of their names and
-Jaccard index of their genes.
+\code{\link[=sc.compute.activity.score]{sc.compute.activity.score()}} for several scoring methods, adjusts the
+p-values over all gene sets within each cell type (Benjamini-Hochberg) and
+counts, per cell type, the methods with an adjusted p-value below 0.05.
+The gene sets with an adjusted p-value below 0.05 in some cell type in at
+least \code{overlap_number} methods are kept in the table, with the values of
+every method, and are then compared with each other in two ways: pairwise
+alignment of their names and Jaccard index of their genes.
+}
+\details{
+The number of methods is a flag of agreement, not a test; see
+\code{\link[=combine_methods]{combine_methods()}}, which gives the same comparison from the Seurat
+object without filtering.
 }

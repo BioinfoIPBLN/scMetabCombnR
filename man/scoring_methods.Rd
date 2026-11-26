@@ -10,11 +10,11 @@
 \usage{
 vision_funct(countexp2, ncores, gmtFile)
 
-aucell_funct(countexp2, ncores, gmtFile)
+aucell_funct(countexp2, ncores, gmtFile, aucMaxRank = NULL)
 
 ssgsea_funct(countexp2, ncores, gmtFile)
 
-gsva_funct(countexp2, ncores, gmtFile)
+gsva_funct(countexp2, ncores, gmtFile, kcdf = NULL)
 }
 \arguments{
 \item{countexp2}{Expression matrix (dense or sparse) or data frame with
@@ -23,6 +23,12 @@ genes in rows and cells in columns.}
 \item{ncores}{Number of cores.}
 
 \item{gmtFile}{Path to a GMT file with the gene sets.}
+
+\item{aucMaxRank}{Number of highest-ranked genes of each cell that AUCell
+looks at. If \code{NULL}, the default of AUCell: 5\% of the genes of the matrix.}
+
+\item{kcdf}{Kernel of GSVA, \code{"Poisson"} or \code{"Gaussian"}. If \code{NULL}, chosen
+from the data as described above.}
 }
 \value{
 A matrix with gene sets in rows and cells in columns.
@@ -30,6 +36,40 @@ A matrix with gene sets in rows and cells in columns.
 \description{
 Thin wrappers around VISION, AUCell and GSVA (ssGSEA and GSVA), as used by
 scMetabolism. Sparse matrices are passed on as they are to VISION, AUCell
-and ssGSEA. GSVA with the Poisson kernel gives different scores for sparse
-and dense input, so \code{gsva_funct()} converts the matrix to a dense one.
+and ssGSEA; \code{gsva_funct()} converts the matrix to a dense one.
+}
+\details{
+\code{vision_funct()} scales the counts of each cell to the median library size
+and runs the scoring step of VISION (\code{calcSignatureScores()}). scMetabolism
+runs the whole \code{analyze()}, which also computes a latent space, projections
+and autocorrelations; the scores do not depend on them and are the same.
+The cells are not pooled, so there is one score per cell for any number of
+cells. VISION leaves out the gene sets with fewer than 5 genes in the
+matrix.
+
+AUCell scores a gene set by the share of its genes among the \code{aucMaxRank}
+highest-ranked genes of the cell. Genes that are not detected in a cell are
+ranked at random, so the window should not be larger than the number of
+genes detected in most cells; \code{aucell_funct()} reports how many cells fall
+short and warns if it is more than half. The cells are ranked and scored
+in blocks of 2,000, each with a seed taken from R's random number
+generator, so \code{set.seed()} before the call makes the AUCell scores
+reproducible, whatever the number of cores, and the ranks of all cells are
+never held in memory at once. Each block is converted to a dense matrix
+(about 0.6 GB for 38,000 genes) before it is ranked: forked processes that
+read blocks of a sparse matrix through DelayedArray can wait forever when
+the R session has used several threads before, for example in
+\code{data.table::fread()}.
+
+The Poisson kernel of GSVA is meant for integer counts. \code{gsva_funct()} uses
+it only if all values are whole numbers and the Gaussian kernel otherwise.
+
+The ssGSEA and GSVA scores of single cells follow the number of genes
+detected in the cell (Noureen et al. 2022); check them with
+\code{\link[=score_diagnostics]{score_diagnostics()}}.
+}
+\references{
+Noureen N, Ye Z, Chen Y, Wang X, Zheng S (2022).
+Signature-scoring methods developed for bulk samples are not adequate for
+cancer single-cell RNA sequencing data. eLife 11:e71994.
 }

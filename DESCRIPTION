@@ -1,7 +1,7 @@
 Package: scMetabCombnR
 Type: Package
 Title: Combined Pathway Activity Scores for Single-Cell RNA-Seq
-Version: 0.1.1
+Version: 0.2.0
 Authors@R: c(
     person("José Luis", "Ruiz", email = "josruirod@users.noreply.github.com",
            role = c("aut", "cre")),
@@ -44,6 +44,7 @@ Imports:
     grDevices,
     GSEABase,
     GSVA (>= 1.50.0),
+    limma,
     Matrix,
     methods,
     parallel,

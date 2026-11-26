@@ -16,7 +16,13 @@ pathway_activity(
   write_excel = F,
   write_envir = F,
   cores = 1,
-  plots = TRUE
+  plots = TRUE,
+  min_genes = 5,
+  min_genes_filtered = 3,
+  alternative = c("two.sided", "observed.direction"),
+  sample = NULL,
+  min_cells = 20,
+  assay = "RNA"
 )
 
 locasale_gsea_funct(...)
@@ -24,9 +30,10 @@ locasale_gsea_funct(...)
 \arguments{
 \item{matrix_UMI_norm}{Normalised expression matrix (dense or sparse) with
 genes in rows and cells in columns, such as the output of
-\code{\link[=sc.normalize]{sc.normalize()}}.}
+\code{\link[=sc.normalize]{sc.normalize()}}, or a Seurat object, whose counts are then used.}
 
-\item{gmtFile}{Path to a GMT file with the gene sets.}
+\item{gmtFile}{Path to a GMT file with the gene sets, or \code{"KEGG"} or
+\code{"REACTOME"} for the bundled ones.}
 
 \item{outDir}{Output folder. Nothing is written if \code{NULL}.}
 
@@ -34,11 +41,12 @@ genes in rows and cells in columns, such as the output of
 
 \item{label_cells}{Character vector with the cell type of every column of
 \code{matrix_UMI_norm}, or the path to a \code{.txt} file with one label per line.
-If \code{NULL}, the column names of the matrix are used.}
+If \code{NULL}, the identities of the Seurat object or the column names of
+the matrix are used.}
 
 \item{cell_lines}{Ignored; the cell types are taken from \code{label_cells}.}
 
-\item{num_perm}{Number of label permutations.}
+\item{num_perm}{Number of label permutations; \code{0} skips the test.}
 
 \item{write_excel}{Also write the final table as \code{.xlsx}.}
 
@@ -51,24 +59,68 @@ If \code{NULL}, the column names of the matrix are used.}
 iheatmapr is installed), a violin plot and one PDF with a bar plot per
 gene set.}
 
+\item{min_genes}{Smallest number of genes of a gene set in the matrix.
+Xiao et al. (2019) use 5.}
+
+\item{min_genes_filtered}{Smallest number of genes left after the filters.
+Xiao et al. (2019) use 3.}
+
+\item{alternative}{\code{"two.sided"}, or \code{"observed.direction"} for the
+one-sided p-value of Xiao et al. (2019), taken on the side where the
+observed activity falls (above or below 1). The latter is below 0.05 in
+about 10\% of the tests when there is no difference.}
+
+\item{sample}{Sample of every cell: a vector, or the name of a metadata
+column if \code{matrix_UMI_norm} is a Seurat object. If given, the activity is
+also computed within each sample.}
+
+\item{min_cells}{Smallest number of cells of a cell type in a sample for
+the cell type to be used in that sample.}
+
+\item{assay}{Assay with the counts, if \code{matrix_UMI_norm} is a Seurat
+object.}
+
 \item{...}{Arguments passed on to \code{pathway_activity()}.}
 }
 \value{
-Invisibly, a list with \code{activity} and \code{pvalue} (gene sets by cell
-types, without the gene sets that were left out) and \code{genes_used} (the
-genes of each gene set that entered its activity). If \code{outDir} is given,
-the tables and plots are written there.
+Invisibly, a list with \code{activity}, \code{pvalue}, \code{padj} and \code{zscore}
+(gene sets by cell types, without the gene sets that were left out) and
+\code{genes_used} (the genes of each gene set that entered its activity). The
+\code{zscore} is the distance of the observed activity from the mean of the
+shuffled activities, in their standard deviations; unlike the p-value it
+has no floor at \code{2 / (num_perm + 1)}.
+With \code{sample}, also \code{by_sample}: \code{activity} (one matrix per sample),
+\code{n_samples} (samples in which the gene set and cell type could be
+computed) and \code{n_same_direction} (samples in which the activity is on the
+same side of 1 as in all cells together). If \code{outDir} is given, the
+tables and plots are written there.
 }
 \description{
 Pathway activity of Xiao et al. (2019). For each gene set and cell type the
 activity is the weighted mean, over the genes of the set, of the mean
 expression of the gene in that cell type relative to its average across
 cell types. The weight of a gene is the reciprocal of the number of gene
-sets that contain it. Genes not detected in every cell type and genes with
-outlying ratios are left out. Significance comes from shuffling the
-cell-type labels \code{num_perm} times.
+sets that contain it. An activity above 1 means that the genes of the set
+are expressed more in that cell type than on average.
 }
 \details{
+The gene filters are those of the original pipeline. A gene set needs at
+least \code{min_genes} genes in the matrix. Genes are left out if their mean
+expression is not above 0.001 in every cell type, or if their ratio in any
+cell type is below a third of the first quartile or above three times the
+third quartile of the ratios of the set in that cell type. Zeros of the
+remaining genes are replaced by the smallest positive value of the gene.
+At least \code{min_genes_filtered} genes have to remain.
+
+Significance comes from shuffling the cell-type labels \code{num_perm} times.
+The p-value is \code{(b + 1) / (m + 1)}, with \code{m} shuffles of which \code{b} give an
+activity at least as extreme as the observed one (Phipson and Smyth 2010),
+two-sided by default, and it is adjusted over the gene sets within each
+cell type (Benjamini-Hochberg). The gene filters are chosen once with the
+observed labels and kept in the shuffles. Single cells are the unit that
+is shuffled, so the p-values describe the data set at hand; \code{sample} adds
+a check of whether each result holds in the individual samples.
+
 The permutations are drawn from R's random number generator, so
 \code{set.seed()} before the call makes the p-values reproducible, whatever the
 number of cores. The matrix is kept sparse; the activity under each
@@ -80,4 +132,8 @@ of every gene per cell type.
 \references{
 Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the
 tumor microenvironment at single cell resolution. Nat Commun 10:3763.
+
+Phipson B, Smyth GK (2010). Permutation p-values should never be zero:
+calculating exact p-values when permutations are randomly drawn. Stat
+Appl Genet Mol Biol 9:Article 39.
 }

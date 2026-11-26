@@ -7,6 +7,10 @@
 #' expression of the reference genes per cell type is saved to judge the
 #' result.
 #'
+#' For `"tmm"` and `"upper_quartile"` the size factor of a cell is its edgeR
+#' normalisation factor times its library size on the reference genes, scaled
+#' to a mean of 1 over the cells.
+#'
 #' @param inputrds Seurat object whose identities (`Idents()`) are the cell
 #'   types, or the path to an RDS file with one.
 #' @param method One of `"deconvolution"` (scran), `"upper_quartile"` and
@@ -18,6 +22,10 @@
 #' @param write_envir Save the objects of the function to
 #'   `<method>_globalenvir.RData` in `outDir`.
 #' @param assay Assay with the counts.
+#' @param by_cell_type For `"deconvolution"`: compute the size factors within
+#'   each cell type and rescale them between cell types, as Xiao et al. (2019)
+#'   do and as scran needs when the cell types differ in many genes. `FALSE`
+#'   pools all cells in one cluster.
 #' @return Invisibly, the normalised matrix (sparse, genes in rows and cells in
 #'   columns). If `outDir` is given, the matrix is also written there as
 #'   `Deconvolution_umi.rds`, `UpperQuartile_umi.rds`, `TMM_umi.rds`,
@@ -26,7 +34,7 @@
 #' @references Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the
 #'   tumor microenvironment at single cell resolution. Nat Commun 10:3763.
 #' @export sc.normalize
-sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detection = 0.75, outDir = NULL, cores = 1, write_envir = FALSE, assay = "RNA"){
+sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detection = 0.75, outDir = NULL, cores = 1, write_envir = FALSE, assay = "RNA", by_cell_type = TRUE){
     methods <- c(deconvolution = "Deconvolution_umi.rds", upper_quartile = "UpperQuartile_umi.rds",
                  tmm = "TMM_umi.rds", rle = "RLE_umi.rds", sctransform = "sctransform_umi.rds")
     if(!method %in% names(methods)){
@@ -51,13 +59,16 @@ sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detect
     reference_counts <- matrix_counts[low_dropout_genes, , drop = FALSE]
     divide <- function(factors) Matrix::t(Matrix::t(matrix_counts) / factors)
 
+    edger_factors <- function(edger_method, ...){
+      reference_dense <- as.matrix(reference_counts)
+      factors <- edgeR::calcNormFactors(reference_dense, method = edger_method, ...) * colSums(reference_dense)
+      factors / mean(factors)
+    }
     if(method == "upper_quartile"){
-      UQ_scaling_factor <- edgeR::calcNormFactors(as.matrix(reference_counts), method = "upperquartile", p = 0.75)
-      matrix_umi_norm <- divide(UQ_scaling_factor)
+      matrix_umi_norm <- divide(edger_factors("upperquartile", p = 0.75))
 
     } else if(method == "tmm"){
-      scaling_factors_TMM <- edgeR::calcNormFactors(as.matrix(reference_counts), method = "TMM")
-      matrix_umi_norm <- divide(scaling_factors_TMM)
+      matrix_umi_norm <- divide(edger_factors("TMM"))
 
     } else if(method == "rle"){
       scaling_factors_RLE <- estimateSizeFactorsForMatrix(as.matrix(reference_counts))
@@ -75,8 +86,14 @@ sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detect
       matrix_umi_norm <- .as_sparse(.get_seurat_counts(seurat_obj, assay = "SCT"))
 
     } else if(method == "deconvolution"){
-      scaling_factors_deconvolution <- scran::calculateSumFactors(reference_counts,
-                                       clusters = rep("single_clust",ncol(matrix_counts)))
+      clusters <- if(by_cell_type) all_cell_type else rep("single_clust", ncol(matrix_counts))
+      scaling_factors_deconvolution <- scran::calculateSumFactors(reference_counts, clusters = clusters)
+      bad <- !is.finite(scaling_factors_deconvolution) | scaling_factors_deconvolution <= 0
+      if(any(bad)){
+        stop("scran gave size factors that are not positive for ", sum(bad),
+             " cells. Use more reference genes (a lower 'rate_minimal_detection') or remove cells with very few counts.",
+             call. = FALSE)
+      }
       matrix_umi_norm <- divide(scaling_factors_deconvolution)
     }
 

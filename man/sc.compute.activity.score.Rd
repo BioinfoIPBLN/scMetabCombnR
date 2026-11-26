@@ -2,11 +2,11 @@
 % Please edit documentation in R/compute_activity_score.R
 \name{sc.compute.activity.score}
 \alias{sc.compute.activity.score}
-\title{Per-cell pathway scores and permutation p-values per cell type}
+\title{Per-cell pathway scores, means per cell type and permutation tests}
 \usage{
 sc.compute.activity.score(
   obj,
-  method = "combined",
+  method = "AUCell",
   imputation = F,
   ncores = 5,
   metabolism.type = "KEGG",
@@ -19,32 +19,38 @@ sc.compute.activity.score(
   write_xlsx_file = FALSE,
   write_envir = FALSE,
   verbose = FALSE,
-  assay = "RNA"
+  assay = "RNA",
+  min.genes = 10,
+  max.genes = 500,
+  aucMaxRank = NULL,
+  alternative = c("two.sided", "observed.direction")
 )
 }
 \arguments{
 \item{obj}{Seurat object whose identities (\code{Idents()}) are the cell types.}
 
-\item{method}{\code{"VISION"}, \code{"AUCell"}, \code{"ssGSEA"}, \code{"gsva"}, or
-\code{"combined"} to run VISION, AUCell and ssGSEA one after the other.}
+\item{method}{One or several of \code{"VISION"}, \code{"AUCell"}, \code{"ssGSEA"} and
+\code{"gsva"}, without regard to case. \code{"combined"} stands for
+\code{c("VISION", "AUCell")}.}
 
-\item{imputation}{Impute the matrix with \code{\link[=alra]{alra()}} before scoring.}
+\item{imputation}{Impute the matrix with \code{\link[=alra]{alra()}} before scoring. The
+scores are then computed on imputed, library-normalised log expression.}
 
 \item{ncores}{Number of cores for the scores.}
 
 \item{metabolism.type}{\code{"KEGG"} (85 metabolic pathways), \code{"REACTOME"} (82
 metabolic pathways) or the path to a \code{.gmt} file.}
 
-\item{only.imp}{Stop after the imputation.}
+\item{only.imp}{Stop after the imputation and return the imputed matrix.}
 
 \item{imp.filepath}{Folder where the imputed matrix is written.}
 
 \item{out.filepath}{Output folder. Nothing is written if \code{NULL}.}
 
 \item{out.filename}{Prefix of the output files; \code{"metabolism_score"} if
-\code{NULL}. With \code{method = "combined"} the method name is appended.}
+\code{NULL}. With several methods the method name is appended.}
 
-\item{num.permut}{Number of label permutations.}
+\item{num.permut}{Number of label permutations; \code{0} skips the test.}
 
 \item{ncores.permut}{Number of cores for the permutations; \code{ncores} if
 \code{NULL}.}
@@ -54,39 +60,70 @@ metabolic pathways) or the path to a \code{.gmt} file.}
 \item{write_envir}{Save the objects of the function to \code{.RData} files in
 \code{out.filepath}.}
 
-\item{verbose}{Kept for compatibility and ignored; the log of the
-permutations per gene set is no longer written.}
+\item{verbose}{Kept for compatibility and ignored.}
 
 \item{assay}{Assay with the counts.}
+
+\item{min.genes, max.genes}{Smallest and largest number of detected genes of
+a gene set for it to be scored.}
+
+\item{aucMaxRank}{Window of AUCell, see \code{\link[=aucell_funct]{aucell_funct()}}.}
+
+\item{alternative}{\code{"two.sided"}, or \code{"observed.direction"} for the
+one-sided p-value of Xiao et al. (2019), taken on the side where the
+observed value falls. The latter is below 0.05 in about 10\% of the tests
+when there is no difference.}
 }
 \value{
 The Seurat object with one assay \verb{METABOLISM_<method>} per scoring
-method (gene sets by cells) and, in \code{obj@misc$scMetabCombnR}, the mean
-score per cell type and the p-values of each method. Read them with
-\code{\link[=metabolism_scores]{metabolism_scores()}} and \code{\link[=metabolism_results]{metabolism_results()}}. If \code{out.filepath} is
-given, the same tables are written there.
+method (gene sets by cells) and, in \code{obj@misc$scMetabCombnR}, the tables
+of each method: \code{score_collapsed_cell_type}, \code{effect_size}, \code{zscore},
+\code{pvals} and \code{padj}, all with gene sets in rows and cell types in columns.
+Read them
+with \code{\link[=metabolism_scores]{metabolism_scores()}} and \code{\link[=metabolism_results]{metabolism_results()}};
+\code{\link[=metabolism_gene_sets]{metabolism_gene_sets()}} lists the gene sets with their number of
+detected genes and whether they were scored. If \code{out.filepath} is given,
+the tables are also written there.
 }
 \description{
 Scores every gene set in every cell with VISION, AUCell, ssGSEA or GSVA
-(as scMetabolism does), averages the scores per cell type, and attaches a
-permutation p-value to every gene set and cell type.
+(as scMetabolism does) and summarises the scores per cell type: mean score,
+effect size against the other cells, and a permutation p-value.
 }
 \details{
-The p-values do not come from the scores. They come from the pathway
-activity of Xiao et al. (2019), computed on the expression matrix: the
-weighted mean, over the genes of the set, of the mean expression of each
-gene in the cell type relative to its average across cell types. The
-cell-type labels are shuffled \code{num.permut} times and the p-value is the
-fraction of shuffles with a more extreme activity, on the side of the
-observed value. The same test is therefore run whichever scoring method is
-chosen, and the results differ between methods only through the random
-shuffles.
+Each scoring method is tested on its own scores. The statistic is the mean
+score of the gene set in the cell type; the cell-type labels are shuffled
+\code{num.permut} times and the p-value is \code{(b + 1) / (m + 1)}, where \code{m} is the
+number of shuffles and \code{b} the number of shuffles with a mean at least as
+extreme as the observed one (Phipson and Smyth 2010). By default the
+p-value is two-sided. The p-values are adjusted over the gene sets within
+each cell type (Benjamini-Hochberg).
+
+A p-value from \code{m} shuffles cannot be smaller than \code{2 / (m + 1)}, so with
+thousands of gene sets few of them can pass the adjustment unless many
+reach that floor. The \code{zscore} table does not have this limit: it is the
+distance of the observed mean from its expectation under shuffling, in
+standard deviations of the mean of a shuffled group, and can be used to
+rank the gene sets.
+
+Single cells are the unit that is shuffled. Cells of one sample are not
+independent, so with many cells almost every gene set gets a small
+p-value: read these p-values as a description of the data set at hand, not
+as evidence that would hold in other samples. The effect size (difference
+between the mean score in the cell type and in the other cells, in pooled
+standard deviations) says how large a difference is. To compare conditions
+with samples as the unit, use \code{\link[=condition_contrast]{condition_contrast()}}; to see whether a
+cell-type difference holds in every sample, use \code{\link[=cell_type_effects]{cell_type_effects()}}.
+
+Gene sets with fewer than \code{min.genes} or more than \code{max.genes} genes
+detected in the data are not scored. Small gene sets give unstable scores
+and very large ones are unspecific; 10 to 500 is the range used by the
+authors of GSVA.
 
 The expression matrix is the \code{counts} of the assay, used as it is and kept
-sparse. To follow Xiao et al. (2019), build the object from the matrix
-given by \code{\link[=sc.normalize]{sc.normalize()}}. The test is the one of \code{\link[=pathway_activity]{pathway_activity()}}
-without its gene filters, so it is run once and its p-values are attached
-to every scoring method.
+sparse. The pathway activity of Xiao et al. (2019), which is computed from
+the expression of the genes and not from scores, is in
+\code{\link[=pathway_activity]{pathway_activity()}}.
 
 The permutations are drawn from R's random number generator, so
 \code{set.seed()} before the call makes the p-values reproducible, whatever the
@@ -97,6 +134,10 @@ Wu Y, Yang S, Ma J, et al. (2022). Spatiotemporal immune
 landscape of colorectal cancer liver metastasis at single-cell level.
 Cancer Discov 12:134-153.
 
-Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the tumor
-microenvironment at single cell resolution. Nat Commun 10:3763.
+Phipson B, Smyth GK (2010). Permutation p-values should never be zero:
+calculating exact p-values when permutations are randomly drawn. Stat
+Appl Genet Mol Biol 9:Article 39.
+
+Haenzelmann S, Castelo R, Guinney J (2013). GSVA: gene set variation
+analysis for microarray and RNA-seq data. BMC Bioinformatics 14:7.
 }

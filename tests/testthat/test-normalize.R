@@ -1,16 +1,37 @@
 data <- synthetic_data(n_genes = 200, n_per_group = 40)
 obj <- synthetic_seurat(data)
 
+detection <- sapply(data$groups, function(g) rowMeans(as.matrix(data$counts[, data$labels == g]) > 0))
+reference <- rownames(data$counts)[rowSums(detection >= 0.6) == length(data$groups)]
+
 test_that("deconvolution divides every cell by its scran size factor on the reference genes", {
   normalised <- quiet(sc.normalize(obj, method = "deconvolution", rate_minimal_detection = 0.6))
   expect_s4_class(normalised, "dgCMatrix")
   expect_identical(dimnames(normalised), dimnames(data$counts))
-
-  detection <- sapply(data$groups, function(g) rowMeans(as.matrix(data$counts[, data$labels == g]) > 0))
-  reference <- rownames(data$counts)[rowSums(detection >= 0.6) == length(data$groups)]
   expect_gt(length(reference), 10)
-  factors <- scran::calculateSumFactors(data$counts[reference, ], clusters = rep("single_clust", ncol(data$counts)))
-  expect_equal(as.matrix(normalised), t(t(as.matrix(data$counts)) / factors))
+  by_type <- scran::calculateSumFactors(data$counts[reference, ], clusters = data$labels)
+  expect_equal(as.matrix(normalised), t(t(as.matrix(data$counts)) / by_type))
+
+  pooled <- quiet(sc.normalize(obj, method = "deconvolution", rate_minimal_detection = 0.6, by_cell_type = FALSE))
+  one_cluster <- scran::calculateSumFactors(data$counts[reference, ], clusters = rep("single_clust", ncol(data$counts)))
+  expect_equal(as.matrix(pooled), t(t(as.matrix(data$counts)) / one_cluster))
+})
+
+test_that("TMM and upper quartile use the library size together with the edgeR factor", {
+  reference_counts <- as.matrix(data$counts[reference, ])
+  for(method in list(c("tmm", "TMM"), c("upper_quartile", "upperquartile"))){
+    normalised <- quiet(sc.normalize(obj, method = method[1], rate_minimal_detection = 0.6))
+    factors <- edgeR::calcNormFactors(reference_counts, method = method[2]) * colSums(reference_counts)
+    factors <- factors / mean(factors)
+    expect_equal(as.matrix(normalised), t(t(as.matrix(data$counts)) / factors))
+  }
+  deep <- data$counts
+  deep[, 1:20] <- deep[, 1:20] * 4
+  deep_obj <- SeuratObject::CreateSeuratObject(counts = deep)
+  SeuratObject::Idents(deep_obj) <- data$labels
+  normalised <- quiet(sc.normalize(deep_obj, method = "tmm", rate_minimal_detection = 0.6))
+  ratio <- mean(Matrix::colSums(normalised)[1:20]) / mean(Matrix::colSums(normalised)[21:60])
+  expect_lt(abs(ratio - 1), 0.15)
 })
 
 test_that("the object can be given as a path, and files are written only on request", {

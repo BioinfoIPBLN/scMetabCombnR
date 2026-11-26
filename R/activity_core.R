@@ -137,15 +137,109 @@
   seeds <- sample.int(.Machine$integer.max, n_perm)
   worker <- function(index){
     gt <- lt <- matrix(0L, nrow(observed), n_groups)
+    total <- total_sq <- matrix(0, nrow(observed), n_groups)
     for(k in index){
       codes <- .with_seed(seeds[k], grp$codes[sample.int(n_cells)])
       Mp <- group_mean(codes)
       A <- .weighted_activity(W, Mp / rowMeans(Mp))
       gt <- gt + (A > observed)
       lt <- lt + (A < observed)
+      total <- total + A
+      total_sq <- total_sq + A^2
+    }
+    list(gt, lt, total, total_sq)
+  }
+  out <- .run_chunks(n_perm, worker, cores)
+  result$greater[valid, ] <- Reduce(`+`, lapply(out, `[[`, 1))
+  result$less[valid, ] <- Reduce(`+`, lapply(out, `[[`, 2))
+  null_mean <- Reduce(`+`, lapply(out, `[[`, 3)) / n_perm
+  null_sd <- sqrt(pmax(Reduce(`+`, lapply(out, `[[`, 4)) / n_perm - null_mean^2, 0) * n_perm / max(n_perm - 1, 1))
+  result$z <- result$activity
+  result$z[valid, ] <- ifelse(null_sd > 0, (observed - null_mean) / null_sd, NA_real_)
+  result
+}
+
+.perm_pvalue <- function(test, alternative = c("two.sided", "observed.direction")){
+  alternative <- match.arg(alternative)
+  at_least <- test$n_perm - test$less
+  at_most <- test$n_perm - test$greater
+  if(alternative == "two.sided"){
+    p <- 2 * pmin(at_least + 1, at_most + 1) / (test$n_perm + 1)
+    p[!is.na(p) & p > 1] <- 1
+  } else {
+    center <- if(is.null(test$center)) 1 else test$center
+    p <- (ifelse(test$activity > center, at_least, at_most) + 1) / (test$n_perm + 1)
+  }
+  dimnames(p) <- dimnames(test$activity)
+  p
+}
+
+.adjust_by_column <- function(p){
+  out <- apply(p, 2, stats::p.adjust, method = "BH")
+  dim(out) <- dim(p)
+  dimnames(out) <- dimnames(p)
+  out
+}
+
+.score_test <- function(S, labels, n_perm = 1000, cores = 1){
+  grp <- .group_codes(labels)
+  if(length(grp$codes) != ncol(S)){
+    stop("There are ", length(grp$codes), " cell labels for ", ncol(S), " cells.", call. = FALSE)
+  }
+  n_groups <- length(grp$groups)
+  n_cells <- ncol(S)
+  St <- t(S)
+  group_mean <- function(codes){
+    sums <- matrix(0, n_groups, ncol(St))
+    present <- rowsum(St, codes, reorder = TRUE)
+    sums[as.integer(rownames(present)), ] <- present
+    t(sums / grp$size)
+  }
+  observed <- group_mean(grp$codes)
+  dimnames(observed) <- list(rownames(S), grp$groups)
+
+  total <- rowSums(S)
+  total_sq <- rowSums(S^2)
+  group_sum <- observed * rep(grp$size, each = nrow(S))
+  group_sq <- t(rowsum(St^2, grp$codes, reorder = TRUE))
+  rest_n <- rep(n_cells - grp$size, each = nrow(S))
+  group_n <- rep(grp$size, each = nrow(S))
+  rest_mean <- (total - group_sum) / rest_n
+  group_var <- (group_sq - group_n * observed^2) / pmax(group_n - 1, 1)
+  rest_var <- ((total_sq - group_sq) - rest_n * rest_mean^2) / pmax(rest_n - 1, 1)
+  pooled <- sqrt(pmax(((group_n - 1) * group_var + (rest_n - 1) * rest_var) / pmax(group_n + rest_n - 2, 1), 0))
+  effect <- (observed - rest_mean) / pooled
+  effect[!is.finite(effect)] <- NA_real_
+  dimnames(effect) <- dimnames(observed)
+
+  overall_mean <- total / n_cells
+  population_var <- pmax(total_sq - n_cells * overall_mean^2, 0) / max(n_cells - 1, 1)
+  null_sd <- sqrt(population_var / group_n * (1 - group_n / n_cells))
+  z <- (observed - overall_mean) / null_sd
+  z[!is.finite(z)] <- NA_real_
+
+  result <- list(activity = observed, effect = effect, z = z, center = matrix(overall_mean, nrow(S), n_groups),
+                 greater = NULL, less = NULL, n_perm = n_perm, groups = grp$groups)
+  if(n_perm < 1){return(result)}
+
+  seeds <- sample.int(.Machine$integer.max, n_perm)
+  worker <- function(index){
+    gt <- lt <- matrix(0L, nrow(observed), n_groups)
+    for(k in index){
+      permuted <- group_mean(.with_seed(seeds[k], grp$codes[sample.int(n_cells)]))
+      gt <- gt + (permuted > observed)
+      lt <- lt + (permuted < observed)
     }
     list(gt, lt)
   }
+  out <- .run_chunks(n_perm, worker, cores)
+  result$greater <- Reduce(`+`, lapply(out, `[[`, 1))
+  result$less <- Reduce(`+`, lapply(out, `[[`, 2))
+  dimnames(result$greater) <- dimnames(result$less) <- dimnames(observed)
+  result
+}
+
+.run_chunks <- function(n_perm, worker, cores){
   cores <- .safe_cores(cores)
   chunks <- parallel::splitIndices(n_perm, min(n_perm, cores * 4L))
   out <- if(cores > 1L){
@@ -159,15 +253,5 @@
          paste(utils::head(unique(unlist(lapply(out[failed], as.character))), 1), collapse = ""),
          call. = FALSE)
   }
-  result$greater[valid, ] <- Reduce(`+`, lapply(out, `[[`, 1))
-  result$less[valid, ] <- Reduce(`+`, lapply(out, `[[`, 2))
-  result
-}
-
-.perm_pvalue <- function(test){
-  counts <- ifelse(test$activity > 1, test$greater, test$less)
-  p <- counts / test$n_perm
-  p[!is.na(test$activity) & test$activity == 1] <- 1
-  dimnames(p) <- dimnames(test$activity)
-  p
+  out
 }

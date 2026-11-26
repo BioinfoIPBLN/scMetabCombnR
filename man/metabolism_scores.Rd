@@ -4,6 +4,7 @@
 \alias{metabolism_scores}
 \alias{metabolism_results}
 \alias{metabolism_methods}
+\alias{metabolism_gene_sets}
 \title{Scores and tables stored in the Seurat object}
 \usage{
 metabolism_scores(obj, method = NULL)
@@ -11,6 +12,8 @@ metabolism_scores(obj, method = NULL)
 metabolism_results(obj, method = NULL)
 
 metabolism_methods(obj)
+
+metabolism_gene_sets(obj)
 }
 \arguments{
 \item{obj}{Seurat object returned by \code{\link[=sc.compute.activity.score]{sc.compute.activity.score()}}.}
@@ -20,10 +23,15 @@ method that was run.}
 }
 \value{
 \code{metabolism_scores()} gives a matrix with gene sets in rows and
-cells in columns. \code{metabolism_results()} gives a list with
-\code{score_collapsed_cell_type} (mean score per cell type) and \code{pvals}
-(permutation p-values), both with gene sets in rows and cell types in
-columns. \code{metabolism_methods()} gives the names of the stored methods.
+cells in columns. \code{metabolism_results()} gives a list of tables with gene
+sets in rows and cell types in columns: \code{score_collapsed_cell_type} (mean
+score), \code{effect_size} (difference to the other cells in pooled standard
+deviations), \code{zscore} (distance from the mean expected under shuffled
+labels), \code{pvals} (permutation p-values) and \code{padj} (adjusted within each
+cell type). \code{metabolism_methods()} gives the names of the stored
+methods. \code{metabolism_gene_sets()} gives a data frame with every gene set
+of the GMT file, its number of genes, the number detected in the data
+and whether it was scored.
 }
 \description{
 \code{\link[=sc.compute.activity.score]{sc.compute.activity.score()}} stores the scores of each method as an assay

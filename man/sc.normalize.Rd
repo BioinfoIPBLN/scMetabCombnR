@@ -11,7 +11,8 @@ sc.normalize(
   outDir = NULL,
   cores = 1,
   write_envir = FALSE,
-  assay = "RNA"
+  assay = "RNA",
+  by_cell_type = TRUE
 )
 }
 \arguments{
@@ -32,6 +33,11 @@ in which a reference gene must be detected, for example \code{0.75}.}
 \verb{<method>_globalenvir.RData} in \code{outDir}.}
 
 \item{assay}{Assay with the counts.}
+
+\item{by_cell_type}{For \code{"deconvolution"}: compute the size factors within
+each cell type and rescale them between cell types, as Xiao et al. (2019)
+do and as scran needs when the cell types differ in many genes. \code{FALSE}
+pools all cells in one cluster.}
 }
 \value{
 Invisibly, the normalised matrix (sparse, genes in rows and cells in
@@ -47,6 +53,11 @@ reference, size factors are computed on those genes, and all counts are
 divided by the size factor of their cell. A box plot of the relative
 expression of the reference genes per cell type is saved to judge the
 result.
+}
+\details{
+For \code{"tmm"} and \code{"upper_quartile"} the size factor of a cell is its edgeR
+normalisation factor times its library size on the reference genes, scaled
+to a mean of 1 over the cells.
 }
 \references{
 Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the

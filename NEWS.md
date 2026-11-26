@@ -1,3 +1,109 @@
+# scMetabCombnR 0.2.0
+
+The statistics change in this version, so results differ from 0.1.1.
+
+## p-values
+
+- Permutation p-values are `(b + 1) / (m + 1)` (Phipson and Smyth 2010) and
+  two-sided. They can no longer be zero. The p-value of Xiao et al. (2019),
+  one-sided on the side where the observed value falls, is below 0.05 in 10
+  to 11% of the tests on simulated data without any difference; the
+  two-sided one in 5 to 6%. `alternative = "observed.direction"` gives the
+  former.
+- `sc.compute.activity.score()` tests each scoring method on its own scores:
+  the statistic is the mean score of the gene set in the cell type. Before,
+  the test was computed from the expression matrix and was the same for
+  every method.
+- The p-values are adjusted over all gene sets within each cell type
+  (`padj`). `semantic_analyses()` adjusted them after keeping the gene sets
+  with a p-value below 0.05; it now adjusts over all gene sets of each table
+  and shows the values of every method for the gene sets it keeps.
+- New `zscore` tables: the distance of the observed value from the mean under
+  shuffled labels, in standard deviations. Unlike the p-value it has no floor
+  at `2 / (m + 1)`.
+- New `effect_size` table in `sc.compute.activity.score()`: difference
+  between the mean score in the cell type and in the other cells, in pooled
+  standard deviations.
+
+## Samples as the unit
+
+- New `condition_contrast()`: compares two conditions on the mean score per
+  sample within each cell type (limma, robust variance moderation), with an
+  optional blocking factor for paired designs.
+- New `cell_type_effects()`: effect size of every gene set in every cell type
+  and the number of samples in which the difference has the same sign. It
+  gives no p-value.
+- `pathway_activity()` has a `sample` argument: the activity is also computed
+  within each sample, and the result says in how many samples it is on the
+  same side of 1.
+
+## Gene sets and scorers
+
+- `sc.compute.activity.score()` scores only the gene sets with 10 to 500
+  genes detected in the data (`min.genes`, `max.genes`).
+  `metabolism_gene_sets()` lists all gene sets with their number of detected
+  genes and whether they were scored.
+- `pathway_activity()` uses the thresholds of Xiao et al. (2019): at least 5
+  genes in the matrix and 3 after the filters (`min_genes`,
+  `min_genes_filtered`). They were 2 and 2.
+- `method` takes several methods at once. The default is `"AUCell"`.
+  `"combined"` now stands for VISION and AUCell; ssGSEA and GSVA are still
+  available, with a message that their scores of single cells follow the
+  number of detected genes.
+- `aucell_funct()` and `sc.compute.activity.score()` have an `aucMaxRank`
+  argument. AUCell reports how many cells have fewer detected genes than its
+  window and warns above one half.
+- AUCell ranks and scores the cells in blocks of 2,000, in parallel. Before,
+  only the ranking used several cores, and the scoring of about 3,000 gene
+  sets took more than 40 minutes on one core for 25,000 cells. The ranks of
+  all cells are no longer held in memory at once.
+- The AUCell scores are reproducible with `set.seed()`, whatever the number
+  of cores. AUCell ranks the genes without counts at random, and the workers
+  drew those ranks from streams that changed with the number of cores.
+- The blocks are handed to AUCell as dense matrices. Forked workers that read
+  blocks of a sparse matrix (DelayedArray) waited forever when the R session
+  had used several threads before, for example in `data.table::fread()`;
+  setting the number of threads to one in the workers did not prevent it.
+- `vision_funct()` runs the scoring step of VISION (`calcSignatureScores()`)
+  instead of the whole `analyze()`, which also computes a latent space,
+  projections and autocorrelations. The scores are identical (1,000 cells and
+  79 gene sets: 0.5 s instead of 16.5 s). `analyze()` fails on small
+  matrices and pools the cells above 100,000 cells; there is now one score
+  per cell for any number of cells.
+- `gsva_funct()` uses the Poisson kernel only if all values are whole numbers
+  and the Gaussian kernel otherwise. Before, the Poisson kernel was applied
+  to normalised values.
+- New `score_diagnostics()`: correlation of every score with the number of
+  detected genes per cell, over all cells and within cell types.
+- New `combine_methods()`: the methods side by side from the Seurat object,
+  without filtering.
+- New `top_gene_sets()`: gene sets ranked by effect size.
+
+## Normalisation and imputation
+
+- `sc.normalize(method = "deconvolution")` computes the size factors within
+  cell types, as Xiao et al. (2019) do (`by_cell_type = TRUE`). Before, all
+  cells were one cluster.
+- `"tmm"` and `"upper_quartile"` multiply the edgeR factor by the library
+  size on the reference genes. Before, the counts were divided by the edgeR
+  factor alone, which does not remove differences in sequencing depth.
+- `imputation = TRUE` gives ALRA library-normalised log expression with cells
+  in rows, as ALRA expects. Before, it received raw counts with genes in
+  rows.
+
+## Other
+
+- `pathway_activity()` takes a Seurat object and `"KEGG"` or `"REACTOME"` as
+  `gmtFile`.
+- A GMT file with repeated gene-set names is refused.
+- With iheatmapr installed, `pathway_activity()` of 0.1.1 left a folder
+  `<out.filename>_pathway_activity_heatmap_files` next to the HTML heat map
+  and an `Rplots.pdf` in the working directory (0.1.0 left the `Rplots.pdf`
+  in the output folder). Neither is written any more. Without pandoc the
+  function stopped with an error; the HTML file is then written together
+  with that folder.
+- limma is a new dependency.
+
 # scMetabCombnR 0.1.1
 
 The package now installs without VISION, runs without side effects and keeps

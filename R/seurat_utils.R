@@ -120,10 +120,15 @@
 #' @param method Scoring method, without regard to case. If `NULL`, the last
 #'   method that was run.
 #' @return `metabolism_scores()` gives a matrix with gene sets in rows and
-#'   cells in columns. `metabolism_results()` gives a list with
-#'   `score_collapsed_cell_type` (mean score per cell type) and `pvals`
-#'   (permutation p-values), both with gene sets in rows and cell types in
-#'   columns. `metabolism_methods()` gives the names of the stored methods.
+#'   cells in columns. `metabolism_results()` gives a list of tables with gene
+#'   sets in rows and cell types in columns: `score_collapsed_cell_type` (mean
+#'   score), `effect_size` (difference to the other cells in pooled standard
+#'   deviations), `zscore` (distance from the mean expected under shuffled
+#'   labels), `pvals` (permutation p-values) and `padj` (adjusted within each
+#'   cell type). `metabolism_methods()` gives the names of the stored
+#'   methods. `metabolism_gene_sets()` gives a data frame with every gene set
+#'   of the GMT file, its number of genes, the number detected in the data
+#'   and whether it was scored.
 #' @export
 metabolism_scores <- function(obj, method = NULL){
   method <- .pick_method(obj, method)
@@ -155,4 +160,30 @@ metabolism_methods <- function(obj){
          "that is fixed with rownames(obj@meta.data) <- colnames(obj).", call. = FALSE)
   }
   invisible(obj)
+}
+
+#' @rdname metabolism_scores
+#' @export
+metabolism_gene_sets <- function(obj){
+  .pick_method(obj)
+  obj@misc$scMetabCombnR$gene_sets
+}
+
+.cell_variable <- function(obj, value, what, allow_null = FALSE){
+  if(is.null(value)){
+    if(allow_null){return(NULL)}
+    stop("'", what, "' is missing.", call. = FALSE)
+  }
+  n_cells <- ncol(obj)
+  if(inherits(obj, "Seurat") && is.character(value) && length(value) == 1 && n_cells != 1){
+    if(!value %in% colnames(obj@meta.data)){
+      stop("'", value, "' (", what, ") is not a column of the metadata of the object.", call. = FALSE)
+    }
+    value <- obj@meta.data[[value]]
+  }
+  if(length(value) != n_cells){
+    stop("'", what, "' needs one value per cell or the name of a metadata column.", call. = FALSE)
+  }
+  if(anyNA(value)){stop("'", what, "' has missing values.", call. = FALSE)}
+  value
 }

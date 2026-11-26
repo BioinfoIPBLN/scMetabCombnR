@@ -40,7 +40,15 @@ synthetic_seurat <- function(data){
   obj
 }
 
-reference_activity <- function(x, labels, sets, filtered){
+reference_vision <- function(counts, sets){
+  x <- as.matrix(counts)
+  library_size <- colSums(x)
+  logged <- log2(t(t(x) / library_size) * stats::median(library_size) + 1)
+  z <- t((t(logged) - colMeans(logged)) / apply(logged, 2, stats::sd))
+  t(vapply(sets, function(genes) colMeans(z[intersect(genes, rownames(z)), , drop = FALSE]), numeric(ncol(z))))
+}
+
+reference_activity <- function(x, labels, sets, filtered, min_genes = 2, min_filtered = 2){
   x <- as.matrix(x)
   groups <- unique(labels)
   in_matrix <- lapply(sets, intersect, rownames(x))
@@ -51,14 +59,14 @@ reference_activity <- function(x, labels, sets, filtered){
   weights <- list()
   for(s in names(sets)){
     genes <- in_matrix[[s]]
-    if(length(genes) < 2){next}
+    if(length(genes) < min_genes){next}
     m <- x[genes, , drop = FALSE]
     m <- m[rowSums(m) > 0, , drop = FALSE]
-    if(nrow(m) < 2){next}
+    if(nrow(m) < min_filtered){next}
     means <- group_means(m, labels)
     if(filtered){
       detected <- apply(means > 0.001, 1, all)
-      if(sum(detected) < 2){next}
+      if(sum(detected) < min_filtered){next}
       m <- m[detected, , drop = FALSE]
       m <- t(apply(m, 1, function(v){v[v <= 0] <- min(v[v > 0]); v}))
       means <- group_means(m, labels)
@@ -66,7 +74,7 @@ reference_activity <- function(x, labels, sets, filtered){
       low <- apply(ratio, 2, stats::quantile, 0.25) / 3
       high <- apply(ratio, 2, stats::quantile, 0.75) * 3
       outlier <- apply(ratio, 1, function(v) any(v < low | v > high))
-      if(sum(!outlier) < 2){next}
+      if(sum(!outlier) < min_filtered){next}
       m <- m[!outlier, , drop = FALSE]
       means <- group_means(m, labels)
     }
@@ -80,7 +88,7 @@ reference_activity <- function(x, labels, sets, filtered){
   list(activity = activity, matrices = matrices, weights = weights, groups = groups, group_means = group_means)
 }
 
-reference_pvalues <- function(reference, labels, seeds){
+reference_pvalues <- function(reference, labels, seeds, alternative = "two.sided"){
   n <- length(labels)
   greater <- less <- reference$activity * 0
   for(seed in seeds){
@@ -92,5 +100,32 @@ reference_pvalues <- function(reference, labels, seeds){
       less[s, ] <- less[s, ] + (value < reference$activity[s, ])
     }
   }
-  ifelse(reference$activity > 1, greater, less) / length(seeds)
+  at_least <- length(seeds) - less
+  at_most <- length(seeds) - greater
+  if(alternative == "two.sided"){
+    p <- 2 * pmin(at_least + 1, at_most + 1) / (length(seeds) + 1)
+    p[!is.na(p) & p > 1] <- 1
+    p
+  } else {
+    (ifelse(reference$activity > 1, at_least, at_most) + 1) / (length(seeds) + 1)
+  }
+}
+
+synthetic_scores <- function(n_sets = 30, samples_per_condition = 3, cells_per_sample = 80,
+                             cell_types = c("typeA", "typeB"), seed = 1){
+  scMetabCombnR:::.with_seed(seed, {
+    samples <- paste0("sample", seq_len(2 * samples_per_condition))
+    design <- expand.grid(cell = seq_len(cells_per_sample), cell_type = cell_types, sample = samples,
+                          stringsAsFactors = FALSE)
+    design$condition <- ifelse(design$sample %in% samples[seq_len(samples_per_condition)], "control", "treated")
+    design$donor <- paste0("donor", (match(design$sample, samples) - 1) %% samples_per_condition + 1)
+    scores <- matrix(stats::rnorm(n_sets * nrow(design)), n_sets, nrow(design),
+                     dimnames = list(paste0("SET_", seq_len(n_sets)), paste0("cell", seq_len(nrow(design)))))
+    in_a <- design$cell_type == "typeA"
+    scores["SET_1", in_a & design$condition == "treated"] <- scores["SET_1", in_a & design$condition == "treated"] + 1.5
+    sample_shift <- stats::setNames(c(1.6, -0.4, -0.4, -0.9, 0.5, -0.4, 0.7, -0.6)[seq_along(samples)], samples)
+    scores["SET_2", ] <- scores["SET_2", ] + sample_shift[design$sample]
+    scores["SET_3", in_a] <- scores["SET_3", in_a] + 1
+  })
+  list(scores = scores, cells = design)
 }

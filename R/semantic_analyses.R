@@ -1,13 +1,17 @@
-#' Combine the methods and compare the significant pathways
+#' Combine the tables of the methods and compare the gene sets
 #'
 #' Reads the `*_final_table_cell_types_pvals.txt` tables written by
-#' [sc.compute.activity.score()] for VISION, AUCell and ssGSEA, keeps the gene
-#' sets with a permutation p-value below 0.05 in any cell type in at least
-#' `overlap_number` of the tables, adjusts the p-values of the kept gene sets
-#' (Benjamini-Hochberg, per column) and counts, per cell type, the methods
-#' with an adjusted p-value below 0.05. The gene sets that pass are then
-#' compared with each other in two ways: pairwise alignment of their names and
-#' Jaccard index of their genes.
+#' [sc.compute.activity.score()] for several scoring methods, adjusts the
+#' p-values over all gene sets within each cell type (Benjamini-Hochberg) and
+#' counts, per cell type, the methods with an adjusted p-value below 0.05.
+#' The gene sets with an adjusted p-value below 0.05 in some cell type in at
+#' least `overlap_number` methods are kept in the table, with the values of
+#' every method, and are then compared with each other in two ways: pairwise
+#' alignment of their names and Jaccard index of their genes.
+#'
+#' The number of methods is a flag of agreement, not a test; see
+#' [combine_methods()], which gives the same comparison from the Seurat
+#' object without filtering.
 #'
 #' @param input Character vector with the paths of the tables. The method is
 #'   read from the file name, which must contain `vision`, `aucell`, `ssgsea`
@@ -64,7 +68,12 @@ semantic_analyses <- function(input, overlap_number = 2, nCores = 5, gmtFile = N
     cell_types <- sort(unique(unlist(lapply(tables, `[[`, "cell_types"))))
     methods <- sort(method_of)
 
-    significant <- lapply(tables, function(a) a$names[apply(a$pvals, 1, function(x) any(x < 0.05, na.rm = TRUE))])
+    tables <- lapply(tables, function(a){
+      a$padj <- as.data.frame(lapply(a$pvals, p.adjust, method = "BH"), check.names = FALSE)
+      colnames(a$padj) <- a$cell_types
+      a
+    })
+    significant <- lapply(tables, function(a) a$names[apply(a$padj, 1, function(x) any(x < 0.05, na.rm = TRUE))])
     counts <- table(unlist(significant))
     kept <- sort(names(counts)[counts >= overlap_number])
 
@@ -73,16 +82,16 @@ semantic_analyses <- function(input, overlap_number = 2, nCores = 5, gmtFile = N
       block <- list(); adjusted <- list()
       for (m in methods){
         a <- tables[[m]]
-        rows <- match(kept, ifelse(a$names %in% significant[[m]], a$names, NA))
+        rows <- match(kept, a$names)
         if(cell_type %in% a$cell_types){
           block[[paste0(cell_type,"_",m)]] <- a$scores[rows, cell_type]
-          p <- a$pvals[rows, paste0(cell_type,"_pval_permut")]
+          block[[paste0(cell_type,"_pval_permut_",m)]] <- a$pvals[rows, paste0(cell_type,"_pval_permut")]
+          adjusted[[paste0(cell_type,"_pval_adj_permut_",m)]] <- a$padj[rows, cell_type]
         } else {
           block[[paste0(cell_type,"_",m)]] <- rep(NA_real_, length(kept))
-          p <- rep(NA_real_, length(kept))
+          block[[paste0(cell_type,"_pval_permut_",m)]] <- rep(NA_real_, length(kept))
+          adjusted[[paste0(cell_type,"_pval_adj_permut_",m)]] <- rep(NA_real_, length(kept))
         }
-        block[[paste0(cell_type,"_pval_permut_",m)]] <- p
-        adjusted[[paste0(cell_type,"_pval_adj_permut_",m)]] <- p.adjust(p, method = "BH")
       }
       score_cols <- paste0(cell_type,"_",methods)
       block <- c(block[score_cols], block[setdiff(names(block), score_cols)], adjusted)

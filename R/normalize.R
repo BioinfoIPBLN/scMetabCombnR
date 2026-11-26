@@ -7,187 +7,102 @@
 #' expression of the reference genes per cell type is saved to judge the
 #' result.
 #'
-#' @param inputrds Path to an RDS file with a Seurat object whose identities
-#'   (`Idents()`) are the cell types.
+#' @param inputrds Seurat object whose identities (`Idents()`) are the cell
+#'   types, or the path to an RDS file with one.
 #' @param method One of `"deconvolution"` (scran), `"upper_quartile"` and
 #'   `"tmm"` (edgeR), `"rle"` (DESeq2 median of ratios) or `"sctransform"`.
 #' @param rate_minimal_detection Minimum fraction of cells of every cell type
 #'   in which a reference gene must be detected, for example `0.75`.
-#' @param outDir Output folder.
+#' @param outDir Output folder. Nothing is written if `NULL`.
 #' @param cores Number of workers, used by the sctransform method.
-#' @param write_envir If `TRUE`, the objects of the function are copied to the
-#'   global environment and the workspace is saved in `outDir`.
-#' @return Called for its side effects. The normalised matrix is written to
-#'   `outDir` as `Deconvolution_umi.rds`, `UpperQuartile_umi.rds`,
-#'   `TMM_umi.rds`, `RLE_umi.rds` or `sctransform_umi.rds`, with the plot
+#' @param write_envir Save the objects of the function to
+#'   `<method>_globalenvir.RData` in `outDir`.
+#' @param assay Assay with the counts.
+#' @return Invisibly, the normalised matrix (sparse, genes in rows and cells in
+#'   columns). If `outDir` is given, the matrix is also written there as
+#'   `Deconvolution_umi.rds`, `UpperQuartile_umi.rds`, `TMM_umi.rds`,
+#'   `RLE_umi.rds` or `sctransform_umi.rds`, with the plot
 #'   `<method>_ratio_distribution.pdf` next to it.
 #' @references Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the
 #'   tumor microenvironment at single cell resolution. Nat Commun 10:3763.
 #' @export sc.normalize
-sc.normalize <- function(inputrds, method, rate_minimal_detection, outDir, cores, write_envir){
-    suppressMessages(library(scater,quiet = T,warn.conflicts = F))
-    suppressMessages(library(ggplot2,quiet = T,warn.conflicts = F))
-    suppressMessages(library(dplyr,quiet = T,warn.conflicts = F))
-    suppressMessages(library(ggrepel,quiet = T,warn.conflicts = F))
-    suppressMessages(library(RColorBrewer,quiet = T,warn.conflicts = F))
-    suppressMessages(library(viridis,quiet = T,warn.conflicts = F))
-    suppressMessages(library(edgeR,quiet = T,warn.conflicts = F))
-    suppressMessages(library(scran,quiet = T,warn.conflicts = F))
-    suppressMessages(library(Seurat,quiet = T,warn.conflicts = F))
-    suppressMessages(library(sctransform,quiet = T,warn.conflicts = F))
-    suppressMessages(library(glmGamPoi,quiet = T,warn.conflicts = F))
-    suppressMessages(library(future,quiet = T,warn.conflicts = F))
-    
-    if(!dir.exists(outDir)) {                 
-      dir.create(outDir, recursive = TRUE, showWarnings=F)
+sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detection = 0.75, outDir = NULL, cores = 1, write_envir = FALSE, assay = "RNA"){
+    methods <- c(deconvolution = "Deconvolution_umi.rds", upper_quartile = "UpperQuartile_umi.rds",
+                 tmm = "TMM_umi.rds", rle = "RLE_umi.rds", sctransform = "sctransform_umi.rds")
+    if(!method %in% names(methods)){
+      stop("'method' must be one of: ", paste(names(methods), collapse = ", "), call. = FALSE)
     }
-
-    # seurat_object <- readRDS(file.path("../2.5-Cell-clusters-id/datasets",arg,"seurat_object2.rds"))
-    seurat_object <- readRDS(inputrds)
-    all_cell_type <- Idents(seurat_object)
+    seurat_object <- if(is.character(inputrds)) readRDS(inputrds) else inputrds
+    cell_type_levels <- levels(droplevels(as.factor(SeuratObject::Idents(seurat_object))))
+    all_cell_type <- as.character(SeuratObject::Idents(seurat_object))
     cell_lines <- unique(all_cell_type)
 
-    matrix_counts <- .get_seurat_counts(seurat_object, assay = "RNA")
+    matrix_counts <- .as_sparse(.get_seurat_counts(seurat_object, assay = assay))
 
-    matrix_counts_cells <- matrix_counts
-    colnames(matrix_counts_cells) <- all_cell_type
+    detected <- matrix_counts
+    detected@x <- as.numeric(detected@x > 0)
+    rate_detection <- .group_means(detected, all_cell_type)
+    low_dropout_genes <- rownames(matrix_counts)[rowSums(rate_detection >= rate_minimal_detection) >= length(cell_lines)]
+    message("Reference genes: ", length(low_dropout_genes))
+    if(length(low_dropout_genes) == 0){
+      stop("No gene is detected in at least ", rate_minimal_detection, " of the cells of every cell type, ",
+           "so there are no reference genes for the size factors.", call. = FALSE)
+    }
+    reference_counts <- matrix_counts[low_dropout_genes, , drop = FALSE]
+    divide <- function(factors) Matrix::t(Matrix::t(matrix_counts) / factors)
 
+    if(method == "upper_quartile"){
+      UQ_scaling_factor <- edgeR::calcNormFactors(as.matrix(reference_counts), method = "upperquartile", p = 0.75)
+      matrix_umi_norm <- divide(UQ_scaling_factor)
 
-    process_boxplot <- function(method, matrix_umi_norm, low_dropout_genes, all_cell_type){  
-      print(cat(paste0("\nProcessing ...",method,"\n\n")))
+    } else if(method == "tmm"){
+      scaling_factors_TMM <- edgeR::calcNormFactors(as.matrix(reference_counts), method = "TMM")
+      matrix_umi_norm <- divide(scaling_factors_TMM)
 
-      # fold change-like for each gene and cell_line
-      low_dropout_genes_umi <- matrix_umi_norm[low_dropout_genes,]
-      low_dropout_genes_umi_mean_by_cell_type <- apply(low_dropout_genes_umi, 1, function(x) by(x, all_cell_type, mean))
-      low_dropout_genes_umi_ratio <- t(low_dropout_genes_umi_mean_by_cell_type) / colMeans(low_dropout_genes_umi_mean_by_cell_type) 
-      datos <- reshape2::melt(low_dropout_genes_umi_ratio)
-      
-      UMI_norm_boxplot <- ggplot(datos, aes(x = Var2, y = value)) +
-           geom_boxplot(outlier.alpha = 0.1) + theme_classic() + 
-           ylab("Gene expression ratio") + xlab("") +    
+    } else if(method == "rle"){
+      scaling_factors_RLE <- estimateSizeFactorsForMatrix(as.matrix(reference_counts))
+      matrix_umi_norm <- divide(scaling_factors_RLE)
+
+    } else if(method == "sctransform"){
+      .need("Seurat", "for the sctransform method")
+      .need("sctransform", "for the sctransform method")
+      .need("future", "for the sctransform method")
+      old_plan <- future::plan(future::multisession, workers = cores)
+      on.exit(future::plan(old_plan), add = TRUE)
+      seurat_obj <- SeuratObject::CreateSeuratObject(counts = matrix_counts)
+      seurat_obj <- Seurat::PercentageFeatureSet(seurat_obj, pattern = "^MT-", col.name = "percent.mt")
+      seurat_obj <- Seurat::SCTransform(seurat_obj, vars.to.regress = "percent.mt", verbose = FALSE)
+      matrix_umi_norm <- .as_sparse(.get_seurat_counts(seurat_obj, assay = "SCT"))
+
+    } else if(method == "deconvolution"){
+      scaling_factors_deconvolution <- scran::calculateSumFactors(reference_counts,
+                                       clusters = rep("single_clust",ncol(matrix_counts)))
+      matrix_umi_norm <- divide(scaling_factors_deconvolution)
+    }
+
+    if(!is.null(outDir)){
+      dir.create(outDir, recursive = TRUE, showWarnings = FALSE)
+      saveRDS(matrix_umi_norm, file.path(outDir, methods[[method]]))
+
+      shared <- intersect(low_dropout_genes, rownames(matrix_umi_norm))
+      reference_means <- .group_means(matrix_umi_norm[shared, , drop = FALSE], all_cell_type)
+      reference_ratio <- reference_means / rowMeans(reference_means)
+      datos <- data.frame(Var2 = factor(rep(colnames(reference_ratio), each = nrow(reference_ratio)),
+                                        levels = cell_type_levels),
+                          value = as.vector(reference_ratio))
+      UMI_norm_boxplot <- ggplot(datos, aes(x = .data$Var2, y = .data$value)) +
+           geom_boxplot(outlier.alpha = 0.1) + theme_classic() +
+           ylab("Gene expression ratio") + xlab("") +
            theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
            ylim(c(0,2.5)) + labs(title = paste0("Method: ", method))
-      
-      ggsave(file.path(outDir,paste0(method,"_ratio_distribution.pdf")), 
-             UMI_norm_boxplot, width = 3.5, height = 2.5)
+      suppressWarnings(ggsave(file.path(outDir,paste0(method,"_ratio_distribution.pdf")),
+                              UMI_norm_boxplot, width = 3.5, height = 2.5))
+
+      if(write_envir){
+        .save_environment(environment(), file.path(outDir,paste0(method,"_globalenvir.RData")))
+      }
     }
-
-
-
-    ### Getting counts_matrix and choosing reference genes
-    # To normalize, genes with a detection ratio > rate in all cell lines are selected as reference. e.g. rate >=75% means a dropout rate of <25%)
-    matrix_selected_genes <- matrix(FALSE,
-                                     nrow = nrow(matrix_counts),
-                                     ncol = length(cell_lines),
-                                     dimnames = list(rownames(matrix_counts), cell_lines))
-    for (type in cell_lines){
-      cat(paste0("Processing... ",type,"\n"))
-      sce_cell_line <- matrix_counts_cells[,colnames(matrix_counts_cells)==type]
-      rate_detection_gen <- apply(sce_cell_line ,1, function(x) sum(x>0)/ncol(sce_cell_line))  #For each gene, the % of cells with no null expression
-      genes_selected <- rate_detection_gen >= rate_minimal_detection
-      matrix_selected_genes[genes_selected, type] <- TRUE
-    }
-
-    num_genes <- rowSums(matrix_selected_genes) >= length(cell_lines)
-    cat(paste0("Number of selected genes: ",sum(num_genes),"\n"))
-    low_dropout_genes <- rownames(matrix_selected_genes)[num_genes]
-
-    if(sum(num_genes)==0){
-      cat("Normalization by scran deconvolution is not going to be possible because no reference genes have been found (see the scripts comments and the Locasale pipeline/paper for the definition)")
-      return()
-    }
-
-    rm(sce_cell_line, rate_detection_gen,
-       genes_selected, rate_minimal_detection, type)
-    invisible(gc())
-
-    cat(paste0("Dimensions of the counts matrix to be normalized...",paste0(dim(matrix_counts),collapse="_"),"\n"))
-
-
-    ### Normalization Upper-Quartile (EdgeR) 
-    if(method == "upper_quartile"){
-      cat("Processing Upper-Quartile EdgeR...\n")
-
-      UQ_scaling_factor <- calcNormFactors(matrix_counts[low_dropout_genes,],
-                                   method = "upperquartile", p = 0.75) 
-
-      matrix_umi_norm <- sweep(matrix_counts, 2, UQ_scaling_factor, "/")
-
-
-      # Guardamos la matrix de UMIs normalizada para más tarde
-      cat("Saving rds file...\n"); saveRDS(matrix_umi_norm, file.path(outDir,"UpperQuartile_umi.rds"))
-      # UpperQuartile_umi <- matrix_umi_norm
-
-      process_boxplot(method, matrix_umi_norm, low_dropout_genes, all_cell_type)
-
-    ### Normalization TMM (EdgeR) 
-    } else if(method == "tmm"){
-      cat("Processing TMM EdgeR...\n")
-      scaling_factors_TMM <- calcNormFactors(matrix_counts[low_dropout_genes,], method = "TMM")
-
-      matrix_umi_norm <- sweep(matrix_counts, 2, scaling_factors_TMM, "/")
-
-      # Guardamos la matrix de UMIs normalizada para más tarde
-      cat("Saving rds file...\n"); saveRDS(matrix_umi_norm,file.path(outDir,"TMM_umi.rds"))
-      #TMM_umi <- matrix_umi_norm
-
-      process_boxplot(method, matrix_umi_norm, low_dropout_genes, all_cell_type)
-
-    ### Normalization RLE (DESeq2) 
-    } else if(method == "rle"){
-      cat("Processing RLE DESeq2...\n")
-      scaling_factors_RLE <- estimateSizeFactorsForMatrix(matrix_counts[low_dropout_genes,])
-
-      matrix_umi_norm <- sweep(matrix_counts, 2, scaling_factors_RLE, "/")
-
-      cat("Saving rds file...\n"); saveRDS(matrix_umi_norm, file.path(outDir,"RLE_umi.rds"))
-      #RLE_umi <- matrix_umi_norm
-
-      process_boxplot(method, matrix_umi_norm, low_dropout_genes, all_cell_type)
-
-    ### Normalization scTransform 
-    } else if(method == "sctransform"){
-      cat("Processing scTransform...\n")
-
-      plan(multisession, workers = cores)
-      seurat_obj <- CreateSeuratObject(counts = matrix_counts)
-
-      # store mitochondrial percentage in object meta data
-      seurat_obj <- PercentageFeatureSet(seurat_obj, pattern = "^MT-", col.name = "percent.mt")
-
-      # run sctransform
-      seurat_obj <- SCTransform(seurat_obj, vars.to.regress = "percent.mt", verbose = FALSE)
-
-      sctransform_umi <- as.matrix(seurat_obj[["SCT"]]$counts); colnames(sctransform_umi) <- gsub("-",".",colnames(sctransform_umi))
-      matrix_umi_norm <- sctransform_umi
-
-      cat("Saving rds file...\n"); saveRDS(matrix_umi_norm, file.path(outDir,"sctransform_umi.rds"))
-
-      process_boxplot(method, matrix_umi_norm, low_dropout_genes, all_cell_type)
-    
-    ### Normalization deconvolution (scran) 
-    } else if(method == "deconvolution"){
-      cat("Processing Deconvolution scran...\n")
-      scaling_factors_deconvolution <- scran::calculateSumFactors(matrix_counts[low_dropout_genes,], 
-                                       clusters = rep("single_clust",ncol(matrix_counts)))
-
-      matrix_umi_norm <- sweep(matrix_counts, 2, scaling_factors_deconvolution, "/")
-
-      cat("Saving rds file...\n"); saveRDS(matrix_umi_norm, file.path(outDir,"Deconvolution_umi.rds"))
-      #deconvolution_umi <- matrix_umi_norm
-
-      process_boxplot(method, matrix_umi_norm, low_dropout_genes, all_cell_type)
-    }
-
-
-    cat("\n\nDONE\n\n")
-
-    if(write_envir){
-            cat("Also saving the R environment...")
-            conflicts <- intersect(ls(envir = environment()), ls(envir = .GlobalEnv))
-            if(length(conflicts) > 0){warning("The following objects will be overwritten in the global environment: ", paste(conflicts, collapse = ", "))}
-            list2env(as.list(environment()), envir = .GlobalEnv); save.image(file.path(outDir,paste0(method,"_globalenvir.RData")))
-    }
+    invisible(matrix_umi_norm)
 }
 
 #' Median-of-ratios size factors

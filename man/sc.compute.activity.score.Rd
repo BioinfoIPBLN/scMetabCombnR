@@ -18,7 +18,8 @@ sc.compute.activity.score(
   ncores.permut = NULL,
   write_xlsx_file = FALSE,
   write_envir = FALSE,
-  verbose = FALSE
+  verbose = FALSE,
+  assay = "RNA"
 )
 }
 \arguments{
@@ -38,7 +39,7 @@ metabolic pathways) or the path to a \code{.gmt} file.}
 
 \item{imp.filepath}{Folder where the imputed matrix is written.}
 
-\item{out.filepath}{Output folder; the working directory if \code{NULL}.}
+\item{out.filepath}{Output folder. Nothing is written if \code{NULL}.}
 
 \item{out.filename}{Prefix of the output files; \code{"metabolism_score"} if
 \code{NULL}. With \code{method = "combined"} the method name is appended.}
@@ -50,17 +51,20 @@ metabolic pathways) or the path to a \code{.gmt} file.}
 
 \item{write_xlsx_file}{Also write the tables as \code{.xlsx}.}
 
-\item{write_envir}{Save the workspace after each step.}
+\item{write_envir}{Save the objects of the function to \code{.RData} files in
+\code{out.filepath}.}
 
-\item{verbose}{Write a log of the permutations.}
+\item{verbose}{Kept for compatibility and ignored; the log of the
+permutations per gene set is no longer written.}
+
+\item{assay}{Assay with the counts.}
 }
 \value{
-The Seurat object with the list \code{obj@assays$METABOLISM} holding
-\code{score} (gene sets by cells), \code{score_collapsed_cell_type} (gene sets by
-cell types) and \code{pvals}. With \code{method = "combined"} the list also holds
-\verb{score_<method>}, \verb{score_collapsed_cell_type_<method>} and
-\verb{pvals_<method>}, and \code{score} is that of the last method. The same tables
-are written to \code{out.filepath}.
+The Seurat object with one assay \verb{METABOLISM_<method>} per scoring
+method (gene sets by cells) and, in \code{obj@misc$scMetabCombnR}, the mean
+score per cell type and the p-values of each method. Read them with
+\code{\link[=metabolism_scores]{metabolism_scores()}} and \code{\link[=metabolism_results]{metabolism_results()}}. If \code{out.filepath} is
+given, the same tables are written there.
 }
 \description{
 Scores every gene set in every cell with VISION, AUCell, ssGSEA or GSVA
@@ -78,9 +82,15 @@ observed value. The same test is therefore run whichever scoring method is
 chosen, and the results differ between methods only through the random
 shuffles.
 
-The expression matrix is the \code{counts} of the \code{RNA} assay, used as it is.
-To follow Xiao et al. (2019), build the object from the matrix written by
-\code{\link[=sc.normalize]{sc.normalize()}}.
+The expression matrix is the \code{counts} of the assay, used as it is and kept
+sparse. To follow Xiao et al. (2019), build the object from the matrix
+given by \code{\link[=sc.normalize]{sc.normalize()}}. The test is the one of \code{\link[=pathway_activity]{pathway_activity()}}
+without its gene filters, so it is run once and its p-values are attached
+to every scoring method.
+
+The permutations are drawn from R's random number generator, so
+\code{set.seed()} before the call makes the p-values reproducible, whatever the
+number of cores.
 }
 \references{
 Wu Y, Yang S, Ma J, et al. (2022). Spatiotemporal immune

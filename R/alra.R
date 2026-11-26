@@ -14,11 +14,11 @@
 randomized.svd <- function(A,K, q, method = 'rsvd', mkl.seed = -1) {
   out <- setNames(vector("list", 3), c("u", "d", "v"))
   if (method == 'rsvd') {
-
+    .need("rsvd", "for the randomized SVD of ALRA")
     out <- rsvd::rsvd(A,K,q=q)
   }else if (method == 'rsvd-mkl') {
-    library(fastRPCA)
-    fastPCAOut <- fastPCA(A, k=K, its=q, l=(K+10), seed=mkl.seed)
+    .need("fastRPCA", "for method = 'rsvd-mkl' (https://github.com/KlugerLab/rpca-mkl)")
+    fastPCAOut <- getExportedValue("fastRPCA", "fastPCA")(A, k=K, its=q, l=(K+10), seed=mkl.seed)
     out$u <- fastPCAOut$U
     out$v <- fastPCAOut$V
     out$d <- diag(fastPCAOut$S)

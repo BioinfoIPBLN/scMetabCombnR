@@ -4,7 +4,7 @@
 \alias{BoxPlot.metabolism}
 \title{Box plot of pathway scores by group}
 \usage{
-BoxPlot.metabolism(obj, pathway, phenotype, ncol = 1)
+BoxPlot.metabolism(obj, pathway, phenotype, ncol = 1, method = NULL)
 }
 \arguments{
 \item{obj}{Seurat object returned by \code{\link[=sc.compute.activity.score]{sc.compute.activity.score()}}.}
@@ -14,6 +14,9 @@ BoxPlot.metabolism(obj, pathway, phenotype, ncol = 1)
 \item{phenotype}{Name of the metadata column that defines the groups.}
 
 \item{ncol}{Number of columns of the panel layout.}
+
+\item{method}{Scoring method whose scores are plotted; the last one that
+was run if \code{NULL}.}
 }
 \value{
 A ggplot object.

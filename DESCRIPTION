@@ -1,7 +1,7 @@
 Package: scMetabCombnR
 Type: Package
 Title: Combined Pathway Activity Scores for Single-Cell RNA-Seq
-Version: 0.1.0
+Version: 0.1.1
 Authors@R: c(
     person("José Luis", "Ruiz", email = "josruirod@users.noreply.github.com",
            role = c("aut", "cre")),
@@ -38,41 +38,38 @@ Depends:
 Imports:
     AUCell,
     BiocParallel,
-    Biostrings,
-    cluster,
     data.table,
-    dplyr,
     edgeR,
-    future,
     ggplot2,
-    ggpubr,
-    ggrepel,
-    glmGamPoi,
+    grDevices,
     GSEABase,
     GSVA (>= 1.50.0),
-    iheatmapr,
-    matrixStats,
-    openxlsx,
+    Matrix,
+    methods,
     parallel,
-    pbmcapply,
-    peakRAM,
     pheatmap,
     RColorBrewer,
-    reshape2,
-    rsvd,
-    scater,
     scran,
-    sctransform,
-    Seurat,
     SeuratObject,
-    viridis,
+    stats,
+    tools,
+    utils,
     wesanderson
 Suggests:
+    Biostrings,
+    future,
+    glmGamPoi,
+    iheatmapr,
+    openxlsx,
     pwalign,
-    simona,
+    rsvd,
+    sctransform,
+    Seurat,
+    testthat (>= 3.0.0),
     VISION
 Remotes:
     YosefLab/VISION@v3.0.2
+Config/testthat/edition: 3
 biocViews: Software, SingleCell, GeneSetEnrichment, Pathways
 Roxygen: list(markdown = TRUE)
 Config/roxygen2/version: 8.0.0

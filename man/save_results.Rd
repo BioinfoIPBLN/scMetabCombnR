@@ -10,7 +10,7 @@ save_results(
   out.filepath = NULL,
   out.filename = NULL,
   name = "output",
-  ncores,
+  ncores = 1,
   write_xlsx_file = F,
   write_envir = F
 )
@@ -18,10 +18,10 @@ save_results(
 \arguments{
 \item{obj}{Seurat object whose identities are the cell types.}
 
-\item{signature_exp}{Data frame with gene sets in rows and cells in
-columns.}
+\item{signature_exp}{Matrix or data frame with gene sets in rows and cells
+in columns.}
 
-\item{out.filepath}{Output folder; the working directory if \code{NULL}.}
+\item{out.filepath}{Output folder. Nothing is written if \code{NULL}.}
 
 \item{out.filename}{Prefix of the output files; \code{name} if \code{NULL}.}
 
@@ -31,14 +31,15 @@ columns.}
 
 \item{write_xlsx_file}{Also write the tables as \code{.xlsx}.}
 
-\item{write_envir}{Copy the objects of the function to the global
-environment and save the workspace.}
+\item{write_envir}{Save the objects of the function to
+\verb{<out.filename>_<name>_globalenvir.RData}.}
 }
 \value{
 The Seurat object with the scores added.
 }
 \description{
-Adds the score matrix to \code{obj@assays$METABOLISM$score}, writes it to disk,
-and does the same for the mean score per cell type
-(\code{score_collapsed_cell_type}).
+Adds the score matrix to the Seurat object as the assay
+\verb{METABOLISM_<name>} and the mean score per cell type to
+\code{obj@misc$scMetabCombnR} (see \code{\link[=metabolism_scores]{metabolism_scores()}}). Both tables are
+written to disk only if \code{out.filepath} is given.
 }

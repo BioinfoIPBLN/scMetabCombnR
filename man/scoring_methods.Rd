@@ -17,17 +17,19 @@ ssgsea_funct(countexp2, ncores, gmtFile)
 gsva_funct(countexp2, ncores, gmtFile)
 }
 \arguments{
-\item{countexp2}{Expression matrix or data frame with genes in rows and
-cells in columns.}
+\item{countexp2}{Expression matrix (dense or sparse) or data frame with
+genes in rows and cells in columns.}
 
 \item{ncores}{Number of cores.}
 
 \item{gmtFile}{Path to a GMT file with the gene sets.}
 }
 \value{
-A data frame with gene sets in rows and cells in columns.
+A matrix with gene sets in rows and cells in columns.
 }
 \description{
 Thin wrappers around VISION, AUCell and GSVA (ssGSEA and GSVA), as used by
-scMetabolism.
+scMetabolism. Sparse matrices are passed on as they are to VISION, AUCell
+and ssGSEA. GSVA with the Poisson kernel gives different scores for sparse
+and dense input, so \code{gsva_funct()} converts the matrix to a dense one.
 }

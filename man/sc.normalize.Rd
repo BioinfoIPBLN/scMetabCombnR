@@ -6,16 +6,17 @@
 \usage{
 sc.normalize(
   inputrds,
-  method,
-  rate_minimal_detection,
-  outDir,
-  cores,
-  write_envir
+  method = "deconvolution",
+  rate_minimal_detection = 0.75,
+  outDir = NULL,
+  cores = 1,
+  write_envir = FALSE,
+  assay = "RNA"
 )
 }
 \arguments{
-\item{inputrds}{Path to an RDS file with a Seurat object whose identities
-(\code{Idents()}) are the cell types.}
+\item{inputrds}{Seurat object whose identities (\code{Idents()}) are the cell
+types, or the path to an RDS file with one.}
 
 \item{method}{One of \code{"deconvolution"} (scran), \code{"upper_quartile"} and
 \code{"tmm"} (edgeR), \code{"rle"} (DESeq2 median of ratios) or \code{"sctransform"}.}
@@ -23,17 +24,20 @@ sc.normalize(
 \item{rate_minimal_detection}{Minimum fraction of cells of every cell type
 in which a reference gene must be detected, for example \code{0.75}.}
 
-\item{outDir}{Output folder.}
+\item{outDir}{Output folder. Nothing is written if \code{NULL}.}
 
 \item{cores}{Number of workers, used by the sctransform method.}
 
-\item{write_envir}{If \code{TRUE}, the objects of the function are copied to the
-global environment and the workspace is saved in \code{outDir}.}
+\item{write_envir}{Save the objects of the function to
+\verb{<method>_globalenvir.RData} in \code{outDir}.}
+
+\item{assay}{Assay with the counts.}
 }
 \value{
-Called for its side effects. The normalised matrix is written to
-\code{outDir} as \code{Deconvolution_umi.rds}, \code{UpperQuartile_umi.rds},
-\code{TMM_umi.rds}, \code{RLE_umi.rds} or \code{sctransform_umi.rds}, with the plot
+Invisibly, the normalised matrix (sparse, genes in rows and cells in
+columns). If \code{outDir} is given, the matrix is also written there as
+\code{Deconvolution_umi.rds}, \code{UpperQuartile_umi.rds}, \code{TMM_umi.rds},
+\code{RLE_umi.rds} or \code{sctransform_umi.rds}, with the plot
 \verb{<method>_ratio_distribution.pdf} next to it.
 }
 \description{

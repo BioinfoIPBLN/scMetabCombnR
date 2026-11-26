@@ -10,17 +10,19 @@
 #'   group across pathways, `"na"` plots the medians as they are, and `"both"`
 #'   maps the per-group rescaling to colour and the per-pathway rescaling to
 #'   dot size.
+#' @param method Scoring method whose scores are plotted; the last one that
+#'   was run if `NULL`.
 #' @return A ggplot object.
 #' @export DotPlot.metabolism
-DotPlot.metabolism <- function(obj, pathway, phenotype, norm = "y"){  
+DotPlot.metabolism <- function(obj, pathway, phenotype, norm = "y", method = NULL){
   input.norm <- norm
   input.pathway <- pathway
   input.parameter <- phenotype
   metadata <- obj@meta.data
-  metabolism.matrix <- obj@assays$METABOLISM$score
+  metabolism.matrix <- metabolism_scores(obj, method)
 
   metadata[,input.parameter] <- as.character(metadata[,input.parameter])
-  metabolism.matrix_sub <- t(metabolism.matrix[input.pathway,])
+  metabolism.matrix_sub <- t(metabolism.matrix[input.pathway, , drop = FALSE])
 
   if(norm !=  "both"){
       # arrange large table
@@ -77,8 +79,7 @@ DotPlot.metabolism <- function(obj, pathway, phenotype, norm = "y"){
       gg_table_median_norm$X2 <- factor(gg_table_median_norm$X2,levels = rev(unique(gg_table_median_norm$X2)))
 
 
-      library(wesanderson); library(ggplot2)
-      pal <- wes_palette("Zissou1", 100, type = "continuous")
+      pal <- wesanderson::wes_palette("Zissou1", 100, type = "continuous")
 
       ggplot(data = gg_table_median_norm, aes(x = gg_table_median_norm[,1], y = gg_table_median_norm[,2], color = gg_table_median_norm[,3])) +
         geom_point(data = gg_table_median_norm, aes(size = gg_table_median_norm[,3])) + #geom_line() +
@@ -97,7 +98,6 @@ DotPlot.metabolism <- function(obj, pathway, phenotype, norm = "y"){
       input.parameter <- phenotype
 
       metadata <- obj@meta.data
-      metabolism.matrix <- obj@assays$METABOLISM$score      
 
       # Create a data frame for plotting
       gg_table <- expand.grid(Phenotype = unique(metadata[,input.parameter]), 
@@ -122,13 +122,12 @@ DotPlot.metabolism <- function(obj, pathway, phenotype, norm = "y"){
                                                   (max(x, na.rm = TRUE) - min(x, na.rm = TRUE)))
 
       # Use wesanderson color palette
-      library(wesanderson); library(ggplot2)
-      pal <- wes_palette("Zissou1", 100, type = "continuous")
+      pal <- wesanderson::wes_palette("Zissou1", 100, type = "continuous")
 
       gg_table$Pathway <- factor(gg_table$Pathway,levels = rev(unique(gg_table$Pathway)))
 
       # Create dot plot
-      ggplot(data = gg_table, aes(x = Phenotype, y = Pathway, color = norm_x, size = norm_y)) +
+      ggplot(data = gg_table, aes(x = .data$Phenotype, y = .data$Pathway, color = .data$norm_x, size = .data$norm_y)) +
         geom_point() +
         scale_color_gradientn(colours = pal, name = "norm_x") +
         scale_size_continuous(range = c(3, 8), name = "norm_y") +
@@ -149,17 +148,19 @@ DotPlot.metabolism <- function(obj, pathway, phenotype, norm = "y"){
 #' @param pathway Character vector with the pathways to plot.
 #' @param phenotype Name of the metadata column that defines the groups.
 #' @param ncol Number of columns of the panel layout.
+#' @param method Scoring method whose scores are plotted; the last one that
+#'   was run if `NULL`.
 #' @return A ggplot object.
 #' @export BoxPlot.metabolism
-BoxPlot.metabolism <- function(obj, pathway, phenotype, ncol = 1){
+BoxPlot.metabolism <- function(obj, pathway, phenotype, ncol = 1, method = NULL){
   input.pathway <- pathway
   input.parameter <- phenotype
   countexp.Seurat <- obj
   metadata <- countexp.Seurat@meta.data
-  metabolism.matrix <- countexp.Seurat@assays$METABOLISM$score
+  metabolism.matrix <- metabolism_scores(obj, method)
 
   metadata[,input.parameter] <- as.character(metadata[,input.parameter])
-  metabolism.matrix_sub <- t(metabolism.matrix[input.pathway,])
+  metabolism.matrix_sub <- t(metabolism.matrix[input.pathway, , drop = FALSE])
 
   gg_table <- c()
   for (i in 1:length(input.pathway)){
@@ -169,8 +170,7 @@ BoxPlot.metabolism <- function(obj, pathway, phenotype, ncol = 1){
   gg_table[,3] <- as.numeric(as.character(gg_table[,3]))
   gg_table$X2 <- factor(gg_table$X2,levels = unique(gg_table$X2))
 
-  library(wesanderson); library(ggplot2)
-  pal <- wes_palette("Zissou1", 100, type = "continuous")
+  pal <- wesanderson::wes_palette("Zissou1", 100, type = "continuous")
   ggplot(data = gg_table, aes(x = gg_table[,1], y = gg_table[,3], fill = gg_table[,1])) +
     geom_boxplot(outlier.shape = NA)+
     ylab("Metabolic Pathway")+

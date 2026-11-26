@@ -4,7 +4,7 @@
 \alias{DotPlot.metabolism}
 \title{Dot plot of pathway scores by group}
 \usage{
-DotPlot.metabolism(obj, pathway, phenotype, norm = "y")
+DotPlot.metabolism(obj, pathway, phenotype, norm = "y", method = NULL)
 }
 \arguments{
 \item{obj}{Seurat object returned by \code{\link[=sc.compute.activity.score]{sc.compute.activity.score()}}.}
@@ -17,6 +17,9 @@ DotPlot.metabolism(obj, pathway, phenotype, norm = "y")
 group across pathways, \code{"na"} plots the medians as they are, and \code{"both"}
 maps the per-group rescaling to colour and the per-pathway rescaling to
 dot size.}
+
+\item{method}{Scoring method whose scores are plotted; the last one that
+was run if \code{NULL}.}
 }
 \value{
 A ggplot object.

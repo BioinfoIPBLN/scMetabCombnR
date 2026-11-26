@@ -24,24 +24,9 @@ gmtPathways <- function(gmt.file){
 #' @export
 num_of_pathways <- function (gmtFile, overlapgenes){
     pathways <- gmtPathways(gmtFile)
-    pathway_names <- names(pathways)
-    filter_pathways <- list()
-    for (p in pathway_names){
-        genes <- pathways[[p]]
-        common_genes <- intersect(genes, overlapgenes)
-        if(length(common_genes >=  5)){
-            filter_pathways[[p]] <- common_genes
-        }
-    }
-    all_genes <- unique(as.vector(unlist(filter_pathways)))
-    gene_times <- data.frame(num = rep(0, length(all_genes)), 
-        row.names = all_genes)
-    for (p in pathway_names){
-        for (g in filter_pathways[[p]]){
-            gene_times[g, "num"] = gene_times[g, "num"] + 1
-        }
-    }
-    gene_times
+    pathways <- pathways[match(names(pathways), names(pathways))]
+    counts <- .sets_per_gene(.genes_per_set(pathways, overlapgenes))
+    data.frame(num = as.numeric(counts), row.names = names(counts))
 }
 
 .resolve_gmt <- function(metabolism.type){

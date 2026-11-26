@@ -15,13 +15,14 @@ semantic_analyses(
   write_xlsx_file = FALSE,
   write_envir = FALSE,
   name_similarity = TRUE,
-  gene_similarity = TRUE
+  gene_similarity = TRUE,
+  max_heatmap = 500
 )
 }
 \arguments{
 \item{input}{Character vector with the paths of the tables. The method is
-read from the file name, which must contain \code{vision}, \code{aucell} or
-\code{ssgsea}.}
+read from the file name, which must contain \code{vision}, \code{aucell}, \code{ssgsea}
+or \code{gsva}.}
 
 \item{overlap_number}{Number of methods in which a gene set has to be
 significant.}
@@ -30,28 +31,33 @@ significant.}
 
 \item{gmtFile}{Path to the GMT file used for the scores.}
 
-\item{out.filepath}{Output folder; the working directory if \code{NULL}.}
+\item{out.filepath}{Output folder. Nothing is written if \code{NULL}.}
 
 \item{out.filename}{Prefix of the output files.}
 
-\item{GO_terms}{Compute the semantic similarity of GO terms with simona.
-Not functional yet.}
+\item{GO_terms}{Not implemented.}
 
 \item{write_xlsx_file}{Also write the tables as \code{.xlsx}.}
 
-\item{write_envir}{Save the workspace after each step.}
+\item{write_envir}{Save the objects of the function to \code{.RData} files in
+\code{out.filepath}.}
 
-\item{name_similarity}{Run the pairwise alignment of gene-set names. It
-needs one alignment per pair of gene sets, which takes very long with
-thousands of gene sets.}
+\item{name_similarity}{Run the pairwise alignment of gene-set names (needs
+the pwalign or Biostrings package).}
 
 \item{gene_similarity}{Run the Jaccard comparison of the genes.}
+
+\item{max_heatmap}{Largest number of gene sets for which the heat maps are
+drawn. The numbers are printed in the cells up to 30 gene sets.}
 }
 \value{
-Called for its side effects: the combined table
-\verb{<out.filename>_pvals_2_out_of_3.txt}, the list of gene sets that pass,
-the similarity and distance matrices, dendrograms and heat maps are
-written to \code{out.filepath}.
+Invisibly, a list with the combined table (\code{table}), the gene sets
+that pass (\code{pathways}) and the similarity matrices that were computed
+(\code{name_similarity}, \code{gene_similarity}). If \code{out.filepath} is given, the
+combined table \verb{<out.filename>_pvals_2_out_of_3.txt}, the list of gene
+sets, the similarity and distance matrices and one PDF with the
+dendrograms and heat maps (\verb{<out.filename>_similarity_plots.pdf}) are
+written there.
 }
 \description{
 Reads the \verb{*_final_table_cell_types_pvals.txt} tables written by

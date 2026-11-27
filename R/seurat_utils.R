@@ -49,6 +49,35 @@
   Seurat::GetAssayData(obj, assay = assay, slot = "counts")
 }
 
+.is_gene_set_list <- function(x){
+  is.list(x) && !is.data.frame(x)
+}
+
+.as_seurat <- function(obj, assay = "RNA"){
+  if(!inherits(obj, "SummarizedExperiment")){return(obj)}
+  .need("SummarizedExperiment", "to read a SingleCellExperiment")
+  available <- SummarizedExperiment::assayNames(obj)
+  if(length(available) == 0){stop("The SingleCellExperiment has no assays.", call. = FALSE)}
+  source_assay <- if(assay %in% available) assay else if("counts" %in% available) "counts" else available[1]
+  counts <- SummarizedExperiment::assay(obj, source_assay)
+  if(!inherits(counts, "dgCMatrix")){counts <- .as_sparse(as.matrix(counts))}
+  if(is.null(rownames(counts)) || is.null(colnames(counts))){
+    stop("The SingleCellExperiment needs gene names as row names and cell names as column names.", call. = FALSE)
+  }
+  metadata <- as.data.frame(SummarizedExperiment::colData(obj))
+  rownames(metadata) <- colnames(counts)
+  labels <- metadata[["label"]]
+  message("SingleCellExperiment: assay '", source_assay, "', ", ncol(counts), " cells",
+          if(is.null(labels)) "; no colLabels(), so all cells are one cell type" else "; colLabels() as cell types")
+  if(ncol(metadata) == 0){
+    seurat <- SeuratObject::CreateSeuratObject(counts = counts, assay = assay)
+  } else {
+    seurat <- SeuratObject::CreateSeuratObject(counts = counts, assay = assay, meta.data = metadata)
+  }
+  SeuratObject::Idents(seurat) <- if(is.null(labels)) rep("all_cells", ncol(counts)) else as.character(labels)
+  seurat
+}
+
 .get_assay_data <- function(assay_obj){
   seurat_object_namespace <- asNamespace("SeuratObject")
   if(exists("LayerData", envir = seurat_object_namespace, inherits = FALSE)){
@@ -130,8 +159,9 @@
 #'   labels), `pvals` (permutation p-values) and `padj` (adjusted within each
 #'   cell type). `metabolism_methods()` gives the names of the stored
 #'   methods. `metabolism_gene_sets()` gives a data frame with every gene set
-#'   of the GMT file, its number of genes, the number detected in the data
-#'   and whether it was scored.
+#'   of the GMT file, its number of genes, the number detected in the data,
+#'   whether it passed the size filter (`kept`) and, in one column per
+#'   method, whether that method scored it.
 #' @export
 metabolism_scores <- function(obj, method = NULL){
   method <- .pick_method(obj, method)

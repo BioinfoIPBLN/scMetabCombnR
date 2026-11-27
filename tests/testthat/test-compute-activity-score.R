@@ -127,7 +127,8 @@ test_that("wrong input is refused with a clear message", {
   broken <- obj
   rownames(broken@meta.data) <- seq_len(ncol(broken))
   expect_error(sc.compute.activity.score(broken, method = "AUCell", metabolism.type = data$gmt), "not valid")
-  repeated <- write_gmt(c(data$sets[1:2], data$sets[1]))
+  repeated <- tempfile(fileext = ".gmt")
+  writeLines(readLines(data$gmt)[c(1, 2, 1)], repeated)
   expect_error(quiet(sc.compute.activity.score(obj, metabolism.type = repeated)), "repeated gene-set names")
 })
 
@@ -257,4 +258,49 @@ test_that("scores given to save_results are put in the order of the cells of the
   expect_equal(metabolism_scores(by_position, "renamed"), scores)
   expect_equal(metabolism_results(by_position, "renamed")$score_collapsed_cell_type, means)
   expect_error(save_results(out, scores[, 1:5], name = "short"), "5 cells")
+})
+
+test_that("UCell runs through sc.compute.activity.score next to another method", {
+  skip_if_not_installed("UCell")
+  set.seed(1)
+  out <- quiet(sc.compute.activity.score(obj, method = c("ucell", "AUCell"), metabolism.type = data$gmt, ncores = 1,
+                                         num.permut = 10, ucellMaxRank = 150))
+  expect_setequal(metabolism_methods(out), c("aucell", "ucell"))
+  kept <- setdiff(names(data$sets), c("ONE_GENE", "ABSENT"))
+  expect_equal(metabolism_scores(out, "UCell"), reference_ucell(data$counts, data$sets[kept], 150), tolerance = 1e-10)
+  expect_gt(metabolism_results(out, "UCell")$effect_size["PLANTED_SET", "alpha"], 2)
+  expect_error(quiet(sc.compute.activity.score(obj, method = "UCell", metabolism.type = data$gmt, ucellMaxRank = 5)),
+               "at least the size")
+})
+
+test_that("gene sets can be given as a named list or as a keyword", {
+  before <- list.files(tempdir(), recursive = TRUE)
+  set.seed(1); from_list <- quiet(sc.compute.activity.score(obj, metabolism.type = data$sets, ncores = 1, num.permut = 0))
+  set.seed(1); from_file <- quiet(sc.compute.activity.score(obj, metabolism.type = data$gmt, ncores = 1, num.permut = 0))
+  expect_equal(metabolism_scores(from_list), metabolism_scores(from_file))
+  expect_setequal(list.files(tempdir(), recursive = TRUE), before)
+  expect_identical(formals(sc.compute.activity.score)$metabolism.type, "REACTOME")
+  expect_error(quiet(sc.compute.activity.score(obj, metabolism.type = "KEGG")), "no longer distributed")
+  expect_error(quiet(sc.compute.activity.score(obj, metabolism.type = "HUMAN_GEM")), "No gene set has between")
+})
+
+test_that("a SingleCellExperiment gives the same results as the Seurat object", {
+  skip_if_not_installed("SingleCellExperiment")
+  sce <- SingleCellExperiment::SingleCellExperiment(assays = list(counts = data$counts),
+                                                    colData = data.frame(donor = sub("_.*", "", colnames(data$counts))))
+  expect_message(unlabelled <- sc.compute.activity.score(sce, metabolism.type = data$gmt, ncores = 1, num.permut = 0),
+                 "no colLabels")
+  expect_identical(colnames(metabolism_results(unlabelled)$score_collapsed_cell_type), "all_cells")
+  SingleCellExperiment::colLabels(sce) <- data$labels
+  set.seed(1); from_sce <- quiet(sc.compute.activity.score(sce, metabolism.type = data$gmt, ncores = 1, num.permut = 10))
+  set.seed(1); from_seurat <- quiet(sc.compute.activity.score(obj, metabolism.type = data$gmt, ncores = 1, num.permut = 10))
+  expect_s4_class(from_sce, "Seurat")
+  expect_equal(metabolism_scores(from_sce), metabolism_scores(from_seurat))
+  expect_equal(metabolism_results(from_sce), metabolism_results(from_seurat))
+  expect_true(all(c("donor", "label") %in% colnames(from_sce@meta.data)))
+
+  expect_equal(quiet(pathway_activity(sce, data$gmt, num_perm = 0))$activity,
+               quiet(pathway_activity(obj, data$gmt, num_perm = 0))$activity)
+  expect_equal(quiet(sc.normalize(sce, method = "tmm", rate_minimal_detection = 0.6)),
+               quiet(sc.normalize(obj, method = "tmm", rate_minimal_detection = 0.6)))
 })

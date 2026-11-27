@@ -11,8 +11,14 @@
 #' normalisation factor times its library size on the reference genes, scaled
 #' to a mean of 1 over the cells.
 #'
+#' Xiao et al. developed the pipeline on full-length data. In droplet data few
+#' genes are detected in 75% of the cells of every cell type, and size
+#' factors from a handful of genes are unstable; the function warns below 50
+#' reference genes.
+#'
 #' @param inputrds Seurat object whose identities (`Idents()`) are the cell
-#'   types, or the path to an RDS file with one.
+#'   types, or the path to an RDS file with one. A SingleCellExperiment is
+#'   also accepted; its `colLabels()` are the cell types.
 #' @param method One of `"deconvolution"` (scran), `"upper_quartile"` and
 #'   `"tmm"` (edgeR), `"rle"` (DESeq2 median of ratios) or `"sctransform"`.
 #' @param rate_minimal_detection Minimum fraction of cells of every cell type
@@ -41,6 +47,7 @@ sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detect
       stop("'method' must be one of: ", paste(names(methods), collapse = ", "), call. = FALSE)
     }
     seurat_object <- if(is.character(inputrds)) readRDS(inputrds) else inputrds
+    seurat_object <- .as_seurat(seurat_object, assay = assay)
     cell_type_levels <- levels(droplevels(as.factor(SeuratObject::Idents(seurat_object))))
     all_cell_type <- as.character(SeuratObject::Idents(seurat_object))
     cell_lines <- unique(all_cell_type)
@@ -55,6 +62,11 @@ sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detect
     if(length(low_dropout_genes) == 0){
       stop("No gene is detected in at least ", rate_minimal_detection, " of the cells of every cell type, ",
            "so there are no reference genes for the size factors.", call. = FALSE)
+    }
+    if(length(low_dropout_genes) < 50){
+      warning("Only ", length(low_dropout_genes), " reference genes are detected in at least ", rate_minimal_detection,
+              " of the cells of every cell type. Size factors from so few genes are unstable; check the normalised ",
+              "library sizes, or scale the counts by library size instead.", call. = FALSE)
     }
     reference_counts <- matrix_counts[low_dropout_genes, , drop = FALSE]
     divide <- function(factors) Matrix::t(Matrix::t(matrix_counts) / factors)

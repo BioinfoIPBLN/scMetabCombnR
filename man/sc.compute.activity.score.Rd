@@ -9,7 +9,7 @@ sc.compute.activity.score(
   method = "AUCell",
   imputation = F,
   ncores = 5,
-  metabolism.type = "KEGG",
+  metabolism.type = "REACTOME",
   only.imp = F,
   imp.filepath = NULL,
   out.filepath = NULL,
@@ -23,14 +23,17 @@ sc.compute.activity.score(
   min.genes = 10,
   max.genes = 500,
   aucMaxRank = NULL,
-  alternative = c("two.sided", "observed.direction")
+  alternative = c("two.sided", "observed.direction"),
+  ucellMaxRank = 1500
 )
 }
 \arguments{
-\item{obj}{Seurat object whose identities (\code{Idents()}) are the cell types.}
+\item{obj}{Seurat object whose identities (\code{Idents()}) are the cell types.
+A SingleCellExperiment is converted to a Seurat object first: its
+\code{counts} assay, its cell metadata, and its \code{colLabels()} as identities.}
 
-\item{method}{One or several of \code{"VISION"}, \code{"AUCell"}, \code{"ssGSEA"} and
-\code{"gsva"}, without regard to case. \code{"combined"} stands for
+\item{method}{One or several of \code{"VISION"}, \code{"AUCell"}, \code{"UCell"},
+\code{"ssGSEA"} and \code{"gsva"}, without regard to case. \code{"combined"} stands for
 \code{c("VISION", "AUCell")}.}
 
 \item{imputation}{Impute the matrix with \code{\link[=alra]{alra()}} before scoring. The
@@ -39,8 +42,10 @@ ALRA needs more than 100 cells and more than 100 genes.}
 
 \item{ncores}{Number of cores for the scores.}
 
-\item{metabolism.type}{\code{"KEGG"} (85 metabolic pathways), \code{"REACTOME"} (82
-metabolic pathways) or the path to a \code{.gmt} file.}
+\item{metabolism.type}{Gene sets: a keyword of \code{\link[=bundled_gene_sets]{bundled_gene_sets()}}
+(\code{"REACTOME"}, \code{"REACTOME_METABOLISM"} or \code{"HUMAN_GEM"}), the path to a
+\code{.gmt} file, for example from \code{\link[=msigdb_gmt]{msigdb_gmt()}}, or a named list with one
+character vector of gene symbols per gene set.}
 
 \item{only.imp}{Stop after the imputation and return the imputed matrix.}
 
@@ -79,22 +84,26 @@ a gene set for it to be scored.}
 one-sided p-value of Xiao et al. (2019), taken on the side where the
 observed value falls. The latter is below 0.05 in about 10\% of the tests
 when there is no difference.}
+
+\item{ucellMaxRank}{Window of UCell, see \code{\link[=ucell_funct]{ucell_funct()}}.}
 }
 \value{
-The Seurat object with one assay \verb{METABOLISM_<method>} per scoring
+A Seurat object with one assay \verb{METABOLISM_<method>} per scoring
 method (gene sets by cells) and, in \code{obj@misc$scMetabCombnR}, the tables
 of each method: \code{score_collapsed_cell_type}, \code{effect_size}, \code{zscore},
 \code{pvals} and \code{padj}, all with gene sets in rows and cell types in columns.
 Read them
 with \code{\link[=metabolism_scores]{metabolism_scores()}} and \code{\link[=metabolism_results]{metabolism_results()}};
 \code{\link[=metabolism_gene_sets]{metabolism_gene_sets()}} lists the gene sets with their number of
-detected genes and whether they were scored. If \code{out.filepath} is given,
-the tables are also written there.
+detected genes, whether they passed the size filter (\code{kept}) and, in one
+column per method, whether that method scored them. If \code{out.filepath} is
+given, the tables are also written there.
 }
 \description{
 Scores every gene set in every cell with VISION, AUCell, ssGSEA or GSVA
-(as scMetabolism does) and summarises the scores per cell type: mean score,
-effect size against the other cells, and a permutation p-value.
+(as scMetabolism does) or with UCell, and summarises the scores per cell
+type: mean score, effect size against the other cells, and a permutation
+p-value.
 }
 \details{
 Each scoring method is tested on its own scores. The statistic is the mean
@@ -124,7 +133,10 @@ cell-type difference holds in every sample, use \code{\link[=cell_type_effects]{
 Gene sets with fewer than \code{min.genes} or more than \code{max.genes} genes
 detected in the data are not scored. Small gene sets give unstable scores
 and very large ones are unspecific; 10 to 500 is the range used by the
-authors of GSVA.
+authors of GSVA. Two scorers leave out further gene sets by rules of their
+own: AUCell those with less than 20\% of their genes in the matrix, and
+VISION those with fewer than 5 genes detected in at least 0.1\% of the
+cells.
 
 The expression matrix is the \code{counts} of the assay, used as it is and kept
 sparse. The pathway activity of Xiao et al. (2019), which is computed from
@@ -146,4 +158,7 @@ Appl Genet Mol Biol 9:Article 39.
 
 Haenzelmann S, Castelo R, Guinney J (2013). GSVA: gene set variation
 analysis for microarray and RNA-seq data. BMC Bioinformatics 14:7.
+
+Andreatta M, Carmona SJ (2021). UCell: robust and scalable single-cell
+gene signature scoring. Comput Struct Biotechnol J 19:3796-3798.
 }

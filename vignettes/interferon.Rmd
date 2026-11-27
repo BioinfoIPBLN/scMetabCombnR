@@ -1,0 +1,382 @@
+---
+title: "A worked example with a known answer: interferon response in PBMC"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{A worked example with a known answer: interferon response in PBMC}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+
+
+This vignette was run once on the full data set and its output was saved,
+because the data are not part of the package. `vignettes/interferon.Rmd.orig`
+in the source of the package holds the code; `vignettes/precompile.R` runs
+it.
+
+## The data
+
+Kang et al. (2018) took blood cells of eight patients, split every sample in
+two and treated one half with interferon beta for six hours. The answer is
+therefore known: interferon signalling goes up in the treated half, in every
+cell type. There are 16 samples, eight pairs.
+
+The files are in the Gene Expression Omnibus, series GSE96583 (batch 2):
+`GSE96583_batch2.genes.tsv.gz` and `GSE96583_batch2.total.tsne.df.tsv.gz`
+among the files of the series, and the two count matrices with their barcodes
+in `GSE96583_RAW.tar` (`GSM2560248`, control, and `GSM2560249`, stimulated).
+The table of the authors gives the donor, the condition, the cell type and
+whether a droplet holds one cell; its rows are in the order of the columns of
+the two matrices.
+
+
+``` r
+data_dir <- "GSE96583"
+```
+
+
+
+
+``` r
+library(scMetabCombnR)
+library(SeuratObject)
+library(Matrix)
+library(ggplot2)
+
+genes <- read.delim(file.path(data_dir, "GSE96583_batch2.genes.tsv.gz"), header = FALSE)
+read_counts <- function(matrix_file, barcode_file, condition){
+  counts <- readMM(file.path(data_dir, matrix_file))
+  colnames(counts) <- paste(condition, readLines(file.path(data_dir, barcode_file)), sep = "_")
+  counts
+}
+counts <- cbind(read_counts("GSM2560248_2.1.mtx.gz", "GSM2560248_barcodes.tsv.gz", "ctrl"),
+                read_counts("GSM2560249_2.2.mtx.gz", "GSM2560249_barcodes.tsv.gz", "stim"))
+counts <- as(counts, "CsparseMatrix")
+rownames(counts) <- make.unique(genes$V2)
+
+cells <- read.delim(file.path(data_dir, "GSE96583_batch2.total.tsne.df.tsv.gz"))
+stopifnot(nrow(cells) == ncol(counts),
+          identical(substr(rownames(cells), 1, 14), substr(sub("^(ctrl|stim)_", "", colnames(counts)), 1, 14)),
+          identical(cells$stim, sub("_.*", "", colnames(counts))))
+rownames(cells) <- colnames(counts)
+cells$donor <- paste0("donor", cells$ind)
+cells$sample <- paste(cells$donor, cells$stim, sep = "_")
+
+keep <- cells$multiplets == "singlet" & !is.na(cells$cell)
+counts <- counts[, keep]
+counts <- counts[rowSums(counts) > 0, ]
+pbmc <- CreateSeuratObject(counts, meta.data = cells[keep, c("donor", "stim", "cell", "sample")])
+#> Warning: Feature names cannot have underscores ('_'), replacing with dashes ('-')
+Idents(pbmc) <- pbmc$cell
+dim(pbmc)
+#> [1] 18464 24673
+table(pbmc$cell, pbmc$stim)
+#>                    
+#>                     ctrl stim
+#>   B cells           1307 1266
+#>   CD14+ Monocytes   2785 2600
+#>   CD4 T cells       5161 5228
+#>   CD8 T cells       1082  960
+#>   Dendritic cells    203  229
+#>   FCGR3A+ Monocytes  739  860
+#>   Megakaryocytes     122  138
+#>   NK cells           916 1077
+```
+
+## Gene sets
+
+The package comes with metabolic gene sets (`bundled_gene_sets()`). The
+interferon pathways are not metabolic, so this example takes all Reactome
+pathways from MSigDB, through the msigdbr package:
+
+
+``` r
+bundled_gene_sets()[, 1:4]
+#>               keyword n_gene_sets                                                             content
+#> 1            REACTOME          82 82 metabolic pathways of Reactome, as distributed with scMetabolism
+#> 2 REACTOME_METABOLISM         325        All human pathways below 'Metabolism' in Reactome release 98
+#> 3           HUMAN_GEM         138 Subsystems of Human-GEM 2.1.1, each with the genes of its reactions
+#>     licence
+#> 1       CC0
+#> 2       CC0
+#> 3 CC BY 4.0
+reactome <- msigdb_gmt("C2", "CP:REACTOME")
+length(gmtPathways(reactome))
+#> [1] 1839
+```
+
+## Scores per cell
+
+`sc.compute.activity.score()` scores every gene set in every cell and adds
+the scores to the object. Gene sets with fewer than 10 or more than 500 genes
+detected in the data are left out.
+
+
+``` r
+set.seed(1)
+pbmc <- sc.compute.activity.score(pbmc, method = "AUCell", metabolism.type = reactome,
+                                  ncores = cores, num.permut = 200)
+#> Warning: More than half of the cells have fewer detected genes than 'aucMaxRank' (924), so part of each
+#> AUCell score comes from genes ranked at random. Consider a smaller 'aucMaxRank'.
+sets <- metabolism_gene_sets(pbmc)
+c(gene_sets = nrow(sets), with_10_to_500_detected_genes = sum(sets$kept), scored_by_AUCell = sum(sets$aucell))
+#>                     gene_sets with_10_to_500_detected_genes              scored_by_AUCell 
+#>                          1839                          1303                          1295
+dim(metabolism_scores(pbmc))
+#> [1]  1295 24673
+```
+
+AUCell leaves out a few more gene sets: those with less than 20% of their
+genes in the matrix.
+
+The warning matters. AUCell scores a gene set by how many of its genes are
+among the highest-ranked genes of the cell, and by default it looks at the
+top 5% of all genes: 924 here. The median cell of
+this data set has 519
+detected genes, and the genes without counts are ranked at random. A window
+that fits the data is set with `aucMaxRank`:
+
+
+``` r
+set.seed(1)
+narrow <- sc.compute.activity.score(pbmc, method = "AUCell", metabolism.type = reactome,
+                                    ncores = cores, num.permut = 0, aucMaxRank = 500)
+```
+
+## Do the scores follow the number of detected genes?
+
+A score that goes up and down with the number of genes detected in a cell
+measures the depth of the cell and not the pathway. `score_diagnostics()`
+gives the Spearman correlation of every gene set with the number of detected
+genes, over all cells and within the cell types.
+
+
+``` r
+tracking <- function(object){
+  d <- score_diagnostics(object)
+  c(gene_sets = nrow(d), median_abs_cor_within = round(median(abs(d$cor_detected_within), na.rm = TRUE), 3),
+    above_0.3 = sum(abs(d$cor_detected_within) > 0.3, na.rm = TRUE))
+}
+rbind(default_window = tracking(pbmc), window_500 = tracking(narrow))
+#>                gene_sets median_abs_cor_within above_0.3
+#> default_window      1295                 0.121       250
+#> window_500          1295                 0.075        41
+```
+
+The rest of the example uses the scores of the default window, so that the
+numbers are those of a call without any tuning.
+
+## Differences between cell types
+
+The object now holds, for every gene set and cell type, the mean score, the
+effect size against the other cells, a z-score and a permutation p-value.
+
+
+``` r
+names(metabolism_results(pbmc))
+#> [1] "score_collapsed_cell_type" "effect_size"               "zscore"                   
+#> [4] "pvals"                     "padj"
+top_gene_sets(pbmc, n = 5, cell_type = "CD14+ Monocytes")
+#> [1] "REACTOME_ANTIMICROBIAL_PEPTIDES"              "REACTOME_NEUTROPHIL_DEGRANULATION"           
+#> [3] "REACTOME_RHO_GTPASES_ACTIVATE_NADPH_OXIDASES" "REACTOME_DISSOLUTION_OF_FIBRIN_CLOT"         
+#> [5] "REACTOME_DISEASES_OF_IMMUNE_SYSTEM"
+```
+
+The p-values of this step come from shuffling cells, and cells of one sample
+are not independent of each other: with thousands of cells nearly every gene
+set gets a small p-value.
+
+
+``` r
+round(mean(as.matrix(metabolism_results(pbmc)$padj) < 0.05), 2)
+#> [1] 0.84
+```
+
+`cell_type_effects()` asks a more useful question: is the difference there in
+every sample?
+
+
+``` r
+effects <- cell_type_effects(pbmc, sample = "sample")
+large <- abs(effects$effect_size) > 0.5
+c(pairs = nrow(effects), large = sum(large),
+  large_and_same_sign_in_every_sample = sum(large & effects$n_same_direction == effects$n_samples))
+#>                               pairs                               large large_and_same_sign_in_every_sample 
+#>                               10360                                1852                                1717
+```
+
+## Control against stimulated, with samples as the unit
+
+`condition_contrast()` takes the mean score of each sample within a cell type
+and compares the two conditions with limma. `block` makes the comparison
+paired by donor.
+
+
+``` r
+contrast <- condition_contrast(pbmc, condition = "stim", sample = "sample", block = "donor", reference = "ctrl")
+cd4 <- contrast[contrast$cell_type == "CD4 T cells", ]
+head(cd4[order(cd4$p_value), c("gene_set", "difference", "t", "padj")], 8)
+#>                                                      gene_set difference        t         padj
+#> 1808                 REACTOME_INTERFERON_ALPHA_BETA_SIGNALING 0.14957329 74.94516 3.007327e-11
+#> 2006           REACTOME_NS1_MEDIATED_EFFECTS_ON_HOST_PATHWAYS 0.03517053 67.99194 3.007327e-11
+#> 1810                            REACTOME_INTERFERON_SIGNALING 0.05404384 67.87505 3.054321e-11
+#> 1809                      REACTOME_INTERFERON_GAMMA_SIGNALING 0.04349048 62.86585 4.100211e-11
+#> 2280                           REACTOME_RSV_HOST_INTERACTIONS 0.02579929 48.91215 2.700272e-10
+#> 1355 REACTOME_ANTIMICROBIAL_MECHANISM_OF_IFN_STIMULATED_GENES 0.03668930 49.42311 2.913840e-10
+#> 1846                       REACTOME_ISG15_ANTIVIRAL_MECHANISM 0.05027716 47.34059 3.362376e-10
+#> 1971    REACTOME_NEGATIVE_REGULATORS_OF_DDX58_IFIH1_SIGNALING 0.04698176 47.18197 3.362376e-10
+```
+
+The rank of the interferon gene set among all gene sets, per cell type:
+
+
+``` r
+interferon <- "REACTOME_INTERFERON_ALPHA_BETA_SIGNALING"
+do.call(rbind, lapply(split(contrast, contrast$cell_type), function(x){
+  x <- x[order(x$p_value), ]
+  data.frame(cell_type = x$cell_type[1], gene_sets = nrow(x), rank_interferon = match(interferon, x$gene_set),
+             padj_interferon = signif(x$padj[match(interferon, x$gene_set)], 2),
+             gene_sets_padj_0.05 = sum(x$padj < 0.05, na.rm = TRUE))
+}))
+#>                           cell_type gene_sets rank_interferon padj_interferon gene_sets_padj_0.05
+#> B cells                     B cells      1295               2         2.5e-11                 658
+#> CD14+ Monocytes     CD14+ Monocytes      1295               9         4.4e-09                1123
+#> CD4 T cells             CD4 T cells      1295               1         3.0e-11                 811
+#> CD8 T cells             CD8 T cells      1295               1         3.3e-08                 235
+#> Dendritic cells     Dendritic cells      1295               1         1.0e-06                 660
+#> FCGR3A+ Monocytes FCGR3A+ Monocytes      1295               1         1.0e-08                 868
+#> Megakaryocytes       Megakaryocytes      1295              75         1.0e+00                   0
+#> NK cells                   NK cells      1295               1         1.3e-10                 397
+```
+
+Megakaryocytes have too few cells per sample for the test to find anything.
+Many other gene sets change as well, most of them downwards, so the rank says
+more than the count.
+
+
+``` r
+scores <- metabolism_scores(pbmc)[interferon, ]
+per_sample <- aggregate(scores, list(sample = pbmc$sample, donor = pbmc$donor, stim = pbmc$stim,
+                                     cell_type = pbmc$cell), mean)
+ggplot(per_sample, aes(stim, x, group = donor)) +
+  geom_line(colour = "grey50") + geom_point(size = 1) +
+  facet_wrap(~ cell_type, nrow = 2) +
+  labs(x = NULL, y = "Mean AUCell score per sample", title = "Interferon alpha/beta signalling") +
+  theme_bw()
+```
+
+![plot of chunk paired-plot](img/interferon-paired-plot-1.png)
+
+## The same test with cells as the unit
+
+To see what the choice of unit does, take the control cells only and split
+the eight donors into two groups of four at random. Nothing was done to
+either group, so every gene set that passes is a false positive.
+
+
+``` r
+control <- pbmc$stim == "ctrl"
+set.seed(2)
+group <- ifelse(pbmc$donor %in% sample(unique(pbmc$donor), 4), "A", "B")
+sham <- condition_contrast(metabolism_scores(pbmc)[, control], condition = group[control],
+                           sample = pbmc$sample[control], cell_type = pbmc$cell[control])
+t_cells <- control & pbmc$cell == "CD4 T cells"
+cell_level <- apply(metabolism_scores(pbmc)[, t_cells], 1, function(score){
+  wilcox.test(score[group[t_cells] == "A"], score[group[t_cells] == "B"])$p.value
+})
+c(gene_sets = sum(sham$cell_type == "CD4 T cells"),
+  samples_as_unit_padj_0.05 = sum(sham$padj[sham$cell_type == "CD4 T cells"] < 0.05),
+  cells_as_unit_padj_0.05 = sum(p.adjust(cell_level, "BH") < 0.05))
+#>                 gene_sets samples_as_unit_padj_0.05   cells_as_unit_padj_0.05 
+#>                      1295                         0                       292
+```
+
+## Pathway activity per cell type
+
+`pathway_activity()` is the statistic of Xiao et al. (2019): the expression
+of the genes of a gene set in a cell type relative to their mean over the
+cell types. It works on a normalised matrix. With `sample`, it also reports
+in how many samples the activity is on the same side of 1.
+
+
+
+`sc.normalize()` is the normalisation of Xiao et al.: size factors computed
+on the genes that are detected in at least 75% of the cells of every cell
+type. Droplet data have few such genes, 16 in this data set,
+which is too few for stable size factors. The counts are therefore scaled to
+10,000 per cell here.
+
+
+``` r
+counts <- pbmc[["RNA"]]$counts
+normalised <- t(t(counts) / colSums(counts)) * 1e4
+set.seed(3)
+activity <- pathway_activity(normalised, "REACTOME_METABOLISM", label_cells = pbmc$cell, num_perm = 200,
+                             cores = cores, sample = pbmc$sample)
+monocytes <- data.frame(activity = activity$activity[, "CD14+ Monocytes"],
+                        padj = activity$padj[, "CD14+ Monocytes"],
+                        samples = activity$by_sample$n_samples[, "CD14+ Monocytes"],
+                        same_side = activity$by_sample$n_same_direction[, "CD14+ Monocytes"])
+head(monocytes[order(-monocytes$activity), ], 6)
+#>                                           activity       padj samples same_side
+#> HS-GAG degradation                        1.651604 0.01122877       4         4
+#> Tryptophan catabolism                     1.460726 0.01122877       6         6
+#> Synthesis of 5-eicosatetraenoic acids     1.349716 0.01122877       9         9
+#> DS-GAG biosynthesis                       1.303676 0.01122877       0         0
+#> Acetylcholine regulates insulin secretion 1.179707 0.01122877       0         0
+#> Heme degradation                          1.179064 0.01122877       9         4
+```
+
+## Differences among the cells of one cell type
+
+`pathway_heterogeneity()` is the second analysis of Xiao et al.: within each
+cell type, which gene sets hold the genes that vary most from cell to cell?
+Here it is run on the control cells.
+
+
+``` r
+set.seed(4)
+heterogeneity <- pathway_heterogeneity(normalised[, control], "REACTOME_METABOLISM",
+                                       label_cells = pbmc$cell[control], cores = 8)
+heterogeneity$components
+#>           cell_type n_cells n_genes n_components
+#> 1   CD14+ Monocytes    2785    1511          303
+#> 2       CD4 T cells    5161    1536          346
+#> 3   Dendritic cells     203    1322          106
+#> 4          NK cells     916    1365          247
+#> 5       CD8 T cells    1082    1394          258
+#> 6           B cells    1307    1428          288
+#> 7    Megakaryocytes     122    1072           47
+#> 8 FCGR3A+ Monocytes     739    1401          233
+heterogeneity$plot
+```
+
+![plot of chunk heterogeneity](img/interferon-heterogeneity-1.png)
+
+## Session
+
+
+``` r
+packages <- c("scMetabCombnR", "SeuratObject", "AUCell", "limma", "scran", "fgsea", "msigdbr")
+data.frame(package = c("R", packages),
+           version = c(as.character(getRversion()), vapply(packages, function(p) as.character(packageVersion(p)), "")),
+           row.names = NULL)
+#>         package version
+#> 1             R   4.6.0
+#> 2 scMetabCombnR   0.3.0
+#> 3  SeuratObject   5.4.0
+#> 4        AUCell  1.34.0
+#> 5         limma  3.68.4
+#> 6         scran  1.40.0
+#> 7         fgsea  1.38.0
+#> 8       msigdbr  26.1.1
+```
+
+## References
+
+Kang HM, Subramaniam M, Targ S, et al. (2018). Multiplexed droplet
+single-cell RNA-sequencing using natural genetic variation. Nat Biotechnol
+36:89-94.
+
+Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the tumor
+microenvironment at single cell resolution. Nat Commun 10:3763.

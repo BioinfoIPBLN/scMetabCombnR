@@ -4,10 +4,10 @@ Pathway activity in single-cell RNA-seq, combining two published approaches in
 one R package:
 
 - the **pathway activity per cell type** of Xiao, Dai & Locasale (2019), with
-  its normalisation on low-dropout reference genes and its label-permutation
-  test;
+  its normalisation on low-dropout reference genes, its label-permutation
+  test and its analysis of the heterogeneity within cell types;
 - the **per-cell gene-set scores** of scMetabolism (Wu et al. 2022): VISION,
-  AUCell, ssGSEA and GSVA.
+  AUCell, ssGSEA and GSVA, plus UCell.
 
 Both run on any GMT file, so the analysis is not limited to metabolism. On top
 of them the package gives:
@@ -18,7 +18,12 @@ of them the package gives:
   (`cell_type_effects()`);
 - a check of whether scores follow the number of detected genes
   (`score_diagnostics()`);
-- the scoring methods side by side (`combine_methods()`).
+- the scoring methods side by side (`combine_methods()`);
+- metabolic gene sets of Reactome and Human-GEM, and the collections of
+  MSigDB through msigdbr (`msigdb_gmt()`).
+
+The vignette `vignette("interferon", package = "scMetabCombnR")` walks through
+a public data set with a known answer.
 
 This is a development version. Function names and outputs may still change.
 
@@ -36,6 +41,10 @@ says which one when it is missing:
 | Package | Needed for |
 | --- | --- |
 | VISION (`remotes::install_github("YosefLab/VISION@v3.0.2")`) | `method = "VISION"` and `method = "combined"` |
+| UCell | `method = "UCell"` |
+| fgsea | `pathway_heterogeneity()` |
+| msigdbr | `msigdb_gmt()` |
+| SingleCellExperiment | a SingleCellExperiment as input |
 | openxlsx | the `.xlsx` copies of the tables |
 | pwalign or Biostrings | `semantic_analyses(name_similarity = TRUE)` |
 | iheatmapr | the interactive heat map of `pathway_activity()` |
@@ -47,6 +56,8 @@ Human gene symbols are expected.
 ## Workflow
 
 The input is a Seurat object whose identities (`Idents()`) are the cell types.
+A SingleCellExperiment is also accepted: it is converted to a Seurat object,
+with its `colLabels()` as cell types, and the result is that Seurat object.
 If the data come from several samples, keep the sample of each cell in the
 metadata: the sample is the unit for any comparison between conditions.
 
@@ -62,16 +73,16 @@ seu <- readRDS("seurat_object.rds")
 ```r
 set.seed(1)
 seu <- sc.compute.activity.score(seu, method = "AUCell",
-                                 metabolism.type = "KEGG",
+                                 metabolism.type = "REACTOME_METABOLISM",
                                  ncores = 8, num.permut = 1000,
                                  out.filepath = "scores",
-                                 out.filename = "kegg")
+                                 out.filename = "reactome")
 ```
 
-`method` is one or several of `"VISION"`, `"AUCell"`, `"ssGSEA"` and `"gsva"`;
-`"combined"` stands for VISION and AUCell. `metabolism.type` is `"KEGG"`,
-`"REACTOME"` or the path to a `.gmt` file. Gene sets with fewer than 10 or
-more than 500 genes detected in the data are not scored (`min.genes`,
+`method` is one or several of `"VISION"`, `"AUCell"`, `"UCell"`, `"ssGSEA"`
+and `"gsva"`; `"combined"` stands for VISION and AUCell. `metabolism.type`
+names the gene sets (see [Gene sets](#gene-sets)). Gene sets with fewer than
+10 or more than 500 genes detected in the data are not scored (`min.genes`,
 `max.genes`).
 
 The scores of each method are stored in the object as an assay named
@@ -143,8 +154,8 @@ on a common scale, so their size or sum does not say which gene sets matter.
 ### 5. Several scoring methods
 
 ```r
-seu <- sc.compute.activity.score(seu, method = c("AUCell", "ssGSEA"),
-                                 metabolism.type = "KEGG", ncores = 8)
+seu <- sc.compute.activity.score(seu, method = c("AUCell", "UCell"),
+                                 metabolism.type = "REACTOME_METABOLISM", ncores = 8)
 side_by_side <- combine_methods(seu)
 ```
 
@@ -160,11 +171,11 @@ clusters the gene sets by the genes they share.
 norm <- sc.normalize(seu, method = "deconvolution", rate_minimal_detection = 0.75)
 
 set.seed(1)
-activity <- pathway_activity(norm, gmtFile = "KEGG",
+activity <- pathway_activity(norm, gmtFile = "REACTOME_METABOLISM",
                              label_cells = as.character(Idents(seu)),
                              sample = seu$sample,
                              num_perm = 5000, cores = 8,
-                             outDir = "pathway_activity", out.filename = "kegg")
+                             outDir = "pathway_activity", out.filename = "reactome")
 ```
 
 `sc.normalize()` takes the genes detected in at least 75% of the cells of
@@ -173,6 +184,23 @@ cell types. `pathway_activity()` returns the activity, p-value, adjusted
 p-value and z-score of every gene set in every cell type, the genes that
 entered each gene set and, with `sample`, in how many samples the activity is
 on the same side of 1. With `outDir` it also writes the tables and plots.
+
+### 7. Heterogeneity within cell types
+
+```r
+set.seed(1)
+heterogeneity <- pathway_heterogeneity(norm, gmtFile = "REACTOME_METABOLISM",
+                                       label_cells = as.character(Idents(seu)),
+                                       cores = 8)
+head(heterogeneity$enrichment)
+heterogeneity$plot
+```
+
+Within each cell type, a principal component analysis gives every gene a
+score for how much it varies among the cells, and fgsea tests which gene sets
+hold the genes with the highest scores (Xiao et al. 2019). The result says
+that a gene set differs among the cells of a cell type, not why: sequencing
+depth, cell cycle and mixed subpopulations all contribute.
 
 ## How to read the p-values
 
@@ -198,18 +226,29 @@ on the same side of 1. With `outDir` it also writes the tables and plots.
 
 ## Gene sets
 
-| `metabolism.type` | Gene sets | Source |
-| --- | --- | --- |
-| `"KEGG"` | 85 metabolic pathways | KEGG, as distributed with the Xiao et al. pipeline and scMetabolism |
-| `"REACTOME"` | 82 metabolic pathways | Reactome, as distributed with scMetabolism |
-| path to a `.gmt` file | any | for example the MSigDB collections |
+`bundled_gene_sets()` lists the collections that come with the package:
 
-MSigDB files are not bundled. Download them from
-<https://www.gsea-msigdb.org/gsea/msigdb> and pass the path.
+| Keyword | Gene sets | Source | Licence |
+| --- | --- | --- | --- |
+| `"REACTOME"` | 82 metabolic pathways | Reactome, as distributed with scMetabolism | CC0 |
+| `"REACTOME_METABOLISM"` | 325 pathways | every human pathway below "Metabolism" in Reactome release 98 | CC0 |
+| `"HUMAN_GEM"` | 138 subsystems | Human-GEM 2.1.1, each subsystem with the genes of its reactions | CC BY 4.0 |
 
-The Reactome gene sets are public domain (CC0). The KEGG gene sets are
-copyright of Kanehisa Laboratories: academic use is free, any other use needs
-a licence from KEGG. See `inst/extdata/README.md`.
+Wherever gene sets are asked for (`metabolism.type`, `gmtFile`), a keyword,
+the path to a `.gmt` file or a named list of gene symbols can be given:
+
+```r
+reactome_all <- msigdb_gmt("C2", "CP:REACTOME")     # needs msigdbr
+canonical <- msigdb_gmt("C2", "CP")                 # all canonical pathways
+mine <- list(MY_SET = c("HK2", "PFKP", "PKM", "LDHA", "ENO1", "GAPDH", "PGK1", "TPI1", "ALDOA", "GPI"))
+seu <- sc.compute.activity.score(seu, metabolism.type = mine)
+```
+
+The gene sets of MSigDB have their own licence terms and are not part of the
+package. The KEGG gene sets of scMetabolism were part of it up to version
+0.2.1 and were removed, because KEGG does not allow its data to be
+redistributed; `msigdb_gmt("C2", "CP:KEGG_LEGACY")` gives the KEGG gene sets
+of MSigDB. See `inst/extdata/README.md`.
 
 ## Resources
 
@@ -240,8 +279,11 @@ The package builds on code from:
 - `estimateSizeFactorsForMatrix()` from DESeq2 and `gmtPathways()` from fgsea.
 
 Please cite the papers of the methods you use: VISION (DeTomaso et al. 2019),
-AUCell (Aibar et al. 2017), GSVA and ssGSEA (Hänzelmann et al. 2013; Barbie et
-al. 2009), scran (Lun et al. 2016), limma (Ritchie et al. 2015).
+AUCell (Aibar et al. 2017), UCell (Andreatta & Carmona 2021), GSVA and ssGSEA
+(Hänzelmann et al. 2013; Barbie et al. 2009), scran (Lun et al. 2016), limma
+(Ritchie et al. 2015), fgsea (Korotkevich et al. 2021); and the sources of
+the gene sets: Reactome (Milacic et al. 2024), Human-GEM (Robinson et al.
+2020), MSigDB (Liberzon et al. 2011).
 
 ## Licence
 

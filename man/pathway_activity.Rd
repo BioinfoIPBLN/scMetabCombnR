@@ -30,10 +30,12 @@ locasale_gsea_funct(...)
 \arguments{
 \item{matrix_UMI_norm}{Normalised expression matrix (dense or sparse) with
 genes in rows and cells in columns, such as the output of
-\code{\link[=sc.normalize]{sc.normalize()}}, or a Seurat object, whose counts are then used.}
+\code{\link[=sc.normalize]{sc.normalize()}}, or a Seurat object or SingleCellExperiment, whose
+counts are then used.}
 
-\item{gmtFile}{Path to a GMT file with the gene sets, or \code{"KEGG"} or
-\code{"REACTOME"} for the bundled ones.}
+\item{gmtFile}{Gene sets: the path to a GMT file, a keyword of
+\code{\link[=bundled_gene_sets]{bundled_gene_sets()}} or a named list with one character vector of gene
+symbols per gene set.}
 
 \item{outDir}{Output folder. Nothing is written if \code{NULL}.}
 

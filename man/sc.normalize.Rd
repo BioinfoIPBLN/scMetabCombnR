@@ -17,7 +17,8 @@ sc.normalize(
 }
 \arguments{
 \item{inputrds}{Seurat object whose identities (\code{Idents()}) are the cell
-types, or the path to an RDS file with one.}
+types, or the path to an RDS file with one. A SingleCellExperiment is
+also accepted; its \code{colLabels()} are the cell types.}
 
 \item{method}{One of \code{"deconvolution"} (scran), \code{"upper_quartile"} and
 \code{"tmm"} (edgeR), \code{"rle"} (DESeq2 median of ratios) or \code{"sctransform"}.}
@@ -58,6 +59,11 @@ result.
 For \code{"tmm"} and \code{"upper_quartile"} the size factor of a cell is its edgeR
 normalisation factor times its library size on the reference genes, scaled
 to a mean of 1 over the cells.
+
+Xiao et al. developed the pipeline on full-length data. In droplet data few
+genes are detected in 75\% of the cells of every cell type, and size
+factors from a handful of genes are unstable; the function warns below 50
+reference genes.
 }
 \references{
 Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the

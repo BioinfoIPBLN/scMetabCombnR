@@ -6,7 +6,7 @@
 \alias{scMetabCombnR-package}
 \title{scMetabCombnR: Combined Pathway Activity Scores for Single-Cell RNA-Seq}
 \description{
-Scores gene sets in single cells with 'VISION', 'AUCell', 'ssGSEA' or 'GSVA' in the way 'scMetabolism' does (Wu et al. 2022, \doi{10.1158/2159-8290.CD-21-0316}), and computes the pathway activity per cell type with label-permutation tests of Xiao, Dai and Locasale (2019, \doi{10.1038/s41467-019-11738-0}). Also provides the normalisation on low-dropout reference genes of that pipeline, a table that combines the scoring methods, a comparison of the significant gene sets by shared genes, and dot and box plots. Any GMT file can be used as gene-set collection.
+Scores gene sets in single cells with 'VISION', 'AUCell', 'ssGSEA' or 'GSVA' in the way 'scMetabolism' does (Wu et al. 2022, \doi{10.1158/2159-8290.CD-21-0316}), or with 'UCell', and computes the pathway activity per cell type with label-permutation tests and the pathway heterogeneity within cell types of Xiao, Dai and Locasale (2019, \doi{10.1038/s41467-019-11738-0}). Conditions are compared with samples as the unit. Also provides the normalisation on low-dropout reference genes of that pipeline, a table that combines the scoring methods, a comparison of the significant gene sets by shared genes, and dot and box plots. Metabolic gene sets of 'Reactome' and 'Human-GEM' are included, and any GMT file can be used as gene-set collection.
 }
 \seealso{
 Useful links:

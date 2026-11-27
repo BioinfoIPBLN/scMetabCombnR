@@ -84,3 +84,10 @@ test_that("sctransform returns corrected counts for the same cells and restores 
   expect_gt(nrow(normalised), 0.9 * nrow(data$counts))
   expect_identical(class(future::plan()), plan_before)
 })
+
+test_that("fewer than 50 reference genes give a warning", {
+  lowest <- sort(apply(detection, 1, min), decreasing = TRUE)
+  expect_warning(suppressMessages(sc.normalize(obj, method = "tmm", rate_minimal_detection = lowest[[20]])),
+                 "reference genes")
+  expect_no_warning(suppressMessages(sc.normalize(obj, method = "tmm", rate_minimal_detection = lowest[[60]])))
+})

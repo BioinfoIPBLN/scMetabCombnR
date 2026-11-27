@@ -82,3 +82,24 @@ test_that("VISION is asked for by name when it is missing", {
   skip_if(requireNamespace("VISION", quietly = TRUE), "VISION is installed")
   expect_error(vision_funct(data$counts, 1, data$gmt), "VISION")
 })
+
+test_that("UCell scores match a plain implementation of the score", {
+  skip_if_not_installed("UCell")
+  scores <- quiet(ucell_funct(data$counts, 1, data$gmt, maxRank = 150))
+  expect_true(is.matrix(scores))
+  expect_identical(colnames(scores), colnames(data$counts))
+  expect_identical(rownames(scores), names(data$sets))
+  expect_equal(scores, reference_ucell(data$counts, data$sets, 150), tolerance = 1e-10)
+  expect_true(all(scores["ABSENT", ] == 0))
+  expect_equal(quiet(ucell_funct(as.matrix(data$counts), 1, data$gmt, maxRank = 150)), scores)
+  means <- tapply(scores["PLANTED_SET", ], data$labels, mean)
+  expect_identical(names(which.max(means)), "alpha")
+  expect_error(ucell_funct(data$counts, 1, data$gmt, maxRank = 10), "at least the size of the largest gene set")
+})
+
+test_that("UCell gives the same scores on one and on several cores", {
+  skip_if_not_installed("UCell")
+  skip_on_os("windows")
+  expect_equal(quiet(ucell_funct(data$counts, 2, data$gmt, maxRank = 150)),
+               quiet(ucell_funct(data$counts, 1, data$gmt, maxRank = 150)))
+})

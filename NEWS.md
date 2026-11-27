@@ -1,3 +1,68 @@
+# scMetabCombnR 0.3.0
+
+Extensions. The existing functions give the same results as in 0.2.1; what
+changes is the default collection of gene sets.
+
+## Gene sets
+
+- The KEGG gene sets are no longer part of the package, because KEGG does
+  not allow its data to be redistributed. `metabolism.type = "KEGG"` stops
+  with a message that says how to get them from MSigDB. The default of
+  `sc.compute.activity.score()` is now `"REACTOME"`.
+- Two new collections: `"REACTOME_METABOLISM"`, the 325 human pathways below
+  "Metabolism" in Reactome release 98, and `"HUMAN_GEM"`, the 138 subsystems
+  of Human-GEM 2.1.1 with the genes of their reactions.
+  `bundled_gene_sets()` lists the collections; `data-raw/build_gene_sets.R`
+  builds the two new ones from the downloads of Reactome and Human-GEM.
+- New `msigdb_gmt()`: a collection of MSigDB as a GMT file, through msigdbr.
+- New `write_gmt()`, the reverse of `gmtPathways()`.
+- Gene sets can be given as a named list wherever a GMT file is accepted.
+  `pathway_activity()` and `semantic_analyses()` also take the keywords.
+
+## Scoring
+
+- New scorer UCell: `method = "UCell"` in `sc.compute.activity.score()`,
+  with the window `ucellMaxRank`, and `ucell_funct()`.
+- `metabolism_gene_sets()` has one more column per method that says whether
+  the method scored the gene set. AUCell leaves out gene sets with less than
+  20% of their genes in the matrix, and VISION those with fewer than 5 genes
+  detected in at least 0.1% of the cells; until now such gene sets were
+  listed as scored. A message reports how many there are.
+
+## Heterogeneity within cell types
+
+- New `pathway_heterogeneity()`, the second analysis of Xiao et al. (2019):
+  within each cell type, a principal component analysis scores how much
+  every gene varies among the cells, and a pre-ranked enrichment analysis
+  finds the gene sets that hold the genes with the highest scores. The
+  enrichment is run with fgsea instead of the GSEA Java program.
+
+## Normalisation
+
+- `sc.normalize()` warns when fewer than 50 reference genes are found. In
+  the droplet data of the vignette (median of 519 detected genes per cell)
+  16 genes are detected in 75% of the cells of every cell type, and the
+  size factors computed on them are unstable.
+
+## Input
+
+- `sc.compute.activity.score()`, `sc.normalize()`, `pathway_activity()` and
+  `pathway_heterogeneity()` accept a SingleCellExperiment. It is converted
+  to a Seurat object: the `counts` assay, the cell metadata, and
+  `colLabels()` as cell types.
+
+## Documentation and tests
+
+- New vignette `interferon`: the workflow on the data of Kang et al. (2018),
+  where the answer is known. It was run once on the full data and its output
+  is saved in the package.
+- Unit tests for all of the above. Among them, the UCell score and the gene
+  scores of the heterogeneity analysis are compared with plain
+  implementations.
+- `vision_funct()` was run on 100,300 cells and gave one score per cell.
+  With that many cells VISION switches to pooling, and the `analyze()` of
+  VISION 3.0.2 stops with an error in that step.
+
 # scMetabCombnR 0.2.1
 
 Fixes found by running the code that the unit tests did not reach.

@@ -2,3 +2,6 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
 ^\.github$
+^data-raw$
+^vignettes/.*\.orig$
+^vignettes/precompile\.R$

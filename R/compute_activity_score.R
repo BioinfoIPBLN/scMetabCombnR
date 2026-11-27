@@ -1,8 +1,9 @@
 #' Per-cell pathway scores, means per cell type and permutation tests
 #'
 #' Scores every gene set in every cell with VISION, AUCell, ssGSEA or GSVA
-#' (as scMetabolism does) and summarises the scores per cell type: mean score,
-#' effect size against the other cells, and a permutation p-value.
+#' (as scMetabolism does) or with UCell, and summarises the scores per cell
+#' type: mean score, effect size against the other cells, and a permutation
+#' p-value.
 #'
 #' Each scoring method is tested on its own scores. The statistic is the mean
 #' score of the gene set in the cell type; the cell-type labels are shuffled
@@ -31,7 +32,10 @@
 #' Gene sets with fewer than `min.genes` or more than `max.genes` genes
 #' detected in the data are not scored. Small gene sets give unstable scores
 #' and very large ones are unspecific; 10 to 500 is the range used by the
-#' authors of GSVA.
+#' authors of GSVA. Two scorers leave out further gene sets by rules of their
+#' own: AUCell those with less than 20% of their genes in the matrix, and
+#' VISION those with fewer than 5 genes detected in at least 0.1% of the
+#' cells.
 #'
 #' The expression matrix is the `counts` of the assay, used as it is and kept
 #' sparse. The pathway activity of Xiao et al. (2019), which is computed from
@@ -43,15 +47,19 @@
 #' number of cores.
 #'
 #' @param obj Seurat object whose identities (`Idents()`) are the cell types.
-#' @param method One or several of `"VISION"`, `"AUCell"`, `"ssGSEA"` and
-#'   `"gsva"`, without regard to case. `"combined"` stands for
+#'   A SingleCellExperiment is converted to a Seurat object first: its
+#'   `counts` assay, its cell metadata, and its `colLabels()` as identities.
+#' @param method One or several of `"VISION"`, `"AUCell"`, `"UCell"`,
+#'   `"ssGSEA"` and `"gsva"`, without regard to case. `"combined"` stands for
 #'   `c("VISION", "AUCell")`.
 #' @param imputation Impute the matrix with [alra()] before scoring. The
 #'   scores are then computed on imputed, library-normalised log expression.
 #'   ALRA needs more than 100 cells and more than 100 genes.
 #' @param ncores Number of cores for the scores.
-#' @param metabolism.type `"KEGG"` (85 metabolic pathways), `"REACTOME"` (82
-#'   metabolic pathways) or the path to a `.gmt` file.
+#' @param metabolism.type Gene sets: a keyword of [bundled_gene_sets()]
+#'   (`"REACTOME"`, `"REACTOME_METABOLISM"` or `"HUMAN_GEM"`), the path to a
+#'   `.gmt` file, for example from [msigdb_gmt()], or a named list with one
+#'   character vector of gene symbols per gene set.
 #' @param only.imp Stop after the imputation and return the imputed matrix.
 #' @param imp.filepath Folder where the imputed matrix is written.
 #' @param out.filepath Output folder. Nothing is written if `NULL`.
@@ -73,19 +81,21 @@
 #' @param min.genes,max.genes Smallest and largest number of detected genes of
 #'   a gene set for it to be scored.
 #' @param aucMaxRank Window of AUCell, see [aucell_funct()].
+#' @param ucellMaxRank Window of UCell, see [ucell_funct()].
 #' @param alternative `"two.sided"`, or `"observed.direction"` for the
 #'   one-sided p-value of Xiao et al. (2019), taken on the side where the
 #'   observed value falls. The latter is below 0.05 in about 10% of the tests
 #'   when there is no difference.
-#' @return The Seurat object with one assay `METABOLISM_<method>` per scoring
+#' @return A Seurat object with one assay `METABOLISM_<method>` per scoring
 #'   method (gene sets by cells) and, in `obj@misc$scMetabCombnR`, the tables
 #'   of each method: `score_collapsed_cell_type`, `effect_size`, `zscore`,
 #'   `pvals` and `padj`, all with gene sets in rows and cell types in columns.
 #'   Read them
 #'   with [metabolism_scores()] and [metabolism_results()];
 #'   [metabolism_gene_sets()] lists the gene sets with their number of
-#'   detected genes and whether they were scored. If `out.filepath` is given,
-#'   the tables are also written there.
+#'   detected genes, whether they passed the size filter (`kept`) and, in one
+#'   column per method, whether that method scored them. If `out.filepath` is
+#'   given, the tables are also written there.
 #' @references Wu Y, Yang S, Ma J, et al. (2022). Spatiotemporal immune
 #'   landscape of colorectal cancer liver metastasis at single-cell level.
 #'   Cancer Discov 12:134-153.
@@ -96,12 +106,15 @@
 #'
 #'   Haenzelmann S, Castelo R, Guinney J (2013). GSVA: gene set variation
 #'   analysis for microarray and RNA-seq data. BMC Bioinformatics 14:7.
+#'
+#'   Andreatta M, Carmona SJ (2021). UCell: robust and scalable single-cell
+#'   gene signature scoring. Comput Struct Biotechnol J 19:3796-3798.
 #' @export sc.compute.activity.score
-sc.compute.activity.score <- function(obj, method = "AUCell", imputation = F, ncores = 5, metabolism.type = "KEGG", only.imp = F, imp.filepath = NULL, out.filepath = NULL, out.filename = NULL, num.permut = 1000, ncores.permut = NULL, write_xlsx_file = FALSE, write_envir = FALSE, verbose = FALSE, assay = "RNA", min.genes = 10, max.genes = 500, aucMaxRank = NULL, alternative = c("two.sided", "observed.direction")){
+sc.compute.activity.score <- function(obj, method = "AUCell", imputation = F, ncores = 5, metabolism.type = "REACTOME", only.imp = F, imp.filepath = NULL, out.filepath = NULL, out.filename = NULL, num.permut = 1000, ncores.permut = NULL, write_xlsx_file = FALSE, write_envir = FALSE, verbose = FALSE, assay = "RNA", min.genes = 10, max.genes = 500, aucMaxRank = NULL, alternative = c("two.sided", "observed.direction"), ucellMaxRank = 1500){
   alternative <- match.arg(alternative)
   if(is.null(ncores.permut)){ncores.permut <- ncores}
   if(is.null(out.filename)){out.filename <- "metabolism_score"}
-  valid_methods <- c("VISION","AUCell","ssGSEA","gsva")
+  valid_methods <- c("VISION","AUCell","UCell","ssGSEA","gsva")
   if(any(tolower(method) == "combined")){
     method <- unique(c(method[tolower(method) != "combined"], "VISION", "AUCell"))
   }
@@ -112,7 +125,12 @@ sc.compute.activity.score <- function(obj, method = "AUCell", imputation = F, nc
   if("VISION" %in% methods_to_run){
     .need("VISION", "for the VISION scores (remotes::install_github(\"YosefLab/VISION\"))")
   }
+  if("UCell" %in% methods_to_run){
+    .need("UCell", "for the UCell scores")
+  }
   gmtFile <- .resolve_gmt(metabolism.type)
+  if(.is_gene_set_list(metabolism.type)){on.exit(unlink(gmtFile), add = TRUE)}
+  obj <- .as_seurat(obj, assay = assay)
   .check_seurat(obj)
   message("Gene sets: ", gmtFile)
 
@@ -159,10 +177,19 @@ sc.compute.activity.score <- function(obj, method = "AUCell", imputation = F, nc
     name <- tolower(single_method)
     filename <- filename_of(name)
     message("Scores with ", single_method, "...")
-    signature_exp <- .timed(.score_cells(single_method, countexp2, ncores, gene_sets$file, aucMaxRank = aucMaxRank),
+    signature_exp <- .timed(.score_cells(single_method, countexp2, ncores, gene_sets$file, aucMaxRank = aucMaxRank,
+                                         ucellMaxRank = ucellMaxRank),
                             paste("for", single_method))
     obj <- save_results(obj,signature_exp,out.filepath,out.filename,name,ncores,write_xlsx_file,write_envir)
-    obj@misc$scMetabCombnR$gene_sets <- gene_sets$sizes
+    sizes <- gene_sets$sizes
+    previous <- obj@misc$scMetabCombnR$gene_sets
+    if(!is.null(previous) && identical(previous[, colnames(sizes)], sizes)){sizes <- previous}
+    sizes[[name]] <- sizes$gene_set %in% rownames(signature_exp)
+    if(sum(sizes[[name]]) < sum(sizes$kept)){
+      message(single_method, " left out ", sum(sizes$kept) - sum(sizes[[name]]),
+              " of these gene sets by its own rules; see metabolism_gene_sets().")
+    }
+    obj@misc$scMetabCombnR$gene_sets <- sizes
     obj@misc$scMetabCombnR$gene_set_file <- gmtFile
 
     test <- .timed(.score_test(signature_exp, cell_labels, n_perm = num.permut, cores = ncores.permut),

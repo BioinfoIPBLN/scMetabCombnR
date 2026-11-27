@@ -5,11 +5,6 @@ quiet <- function(expr){
   suppressWarnings(suppressMessages(force(expr)))
 }
 
-write_gmt <- function(sets, file = tempfile(fileext = ".gmt")){
-  writeLines(vapply(names(sets), function(n) paste(c(n, "na", sets[[n]]), collapse = "\t"), ""), file)
-  file
-}
-
 synthetic_data <- function(n_genes = 300, n_per_group = 60, groups = c("alpha", "beta cell_1", "gamma+"),
                            n_null_sets = 10, set_size = 20, fold = 3, seed = 1){
   scMetabCombnR:::.with_seed(seed, {
@@ -46,6 +41,26 @@ reference_vision <- function(counts, sets){
   logged <- log2(t(t(x) / library_size) * stats::median(library_size) + 1)
   z <- t((t(logged) - colMeans(logged)) / apply(logged, 2, stats::sd))
   t(vapply(sets, function(genes) colMeans(z[intersect(genes, rownames(z)), , drop = FALSE]), numeric(ncol(z))))
+}
+
+reference_ucell <- function(counts, sets, maxRank){
+  x <- as.matrix(counts)
+  ranks <- apply(x, 2, function(v) pmin(rank(-v, ties.method = "average"), maxRank))
+  t(vapply(sets, function(genes){
+    n <- length(genes)
+    present <- intersect(genes, rownames(x))
+    rank_sum <- colSums(ranks[present, , drop = FALSE]) + (n - length(present)) * maxRank
+    1 - (rank_sum - n * (n + 1) / 2) / (n * maxRank - n * (n + 1) / 2)
+  }, numeric(ncol(x))))
+}
+
+reference_gene_scores <- function(x, variance){
+  x <- as.matrix(x)
+  x <- x[rowSums(x) > 0, , drop = FALSE]
+  pca <- stats::prcomp(t(x))
+  share <- pca$sdev^2 / sum(pca$sdev^2)
+  kept <- which(cumsum(share) > variance)[1]
+  rowSums(abs(pca$rotation[, seq_len(kept), drop = FALSE]))
 }
 
 reference_activity <- function(x, labels, sets, filtered, min_genes = 2, min_filtered = 2){

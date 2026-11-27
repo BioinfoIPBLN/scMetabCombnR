@@ -217,3 +217,12 @@ test_that("the sample can be the name of a metadata column of a Seurat object", 
   expect_equal(from_object$by_sample$n_same_direction, from_matrix$by_sample$n_same_direction)
   expect_error(quiet(pathway_activity(seurat, data$gmt, num_perm = 0, sample = "not_a_column")), "sample")
 })
+
+test_that("gene sets can be given as a named list or as a keyword", {
+  before <- list.files(tempdir(), recursive = TRUE)
+  from_list <- quiet(pathway_activity(data$counts, data$sets, label_cells = data$labels, num_perm = 0))
+  from_file <- quiet(pathway_activity(data$counts, data$gmt, label_cells = data$labels, num_perm = 0))
+  expect_equal(from_list$activity, from_file$activity)
+  expect_setequal(list.files(tempdir(), recursive = TRUE), before)
+  expect_error(pathway_activity(data$counts, "KEGG", label_cells = data$labels), "no longer distributed")
+})

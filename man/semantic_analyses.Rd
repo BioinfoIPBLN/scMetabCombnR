@@ -29,7 +29,8 @@ significant.}
 
 \item{nCores}{Number of cores.}
 
-\item{gmtFile}{Path to the GMT file used for the scores.}
+\item{gmtFile}{Gene sets used for the scores: the path to the GMT file, a
+keyword of \code{\link[=bundled_gene_sets]{bundled_gene_sets()}} or a named list.}
 
 \item{out.filepath}{Output folder. Nothing is written if \code{NULL}.}
 

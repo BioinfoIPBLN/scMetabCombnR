@@ -4,6 +4,7 @@
 \alias{scoring_methods}
 \alias{vision_funct}
 \alias{aucell_funct}
+\alias{ucell_funct}
 \alias{ssgsea_funct}
 \alias{gsva_funct}
 \title{Per-cell gene-set scores}
@@ -11,6 +12,8 @@
 vision_funct(countexp2, ncores, gmtFile)
 
 aucell_funct(countexp2, ncores, gmtFile, aucMaxRank = NULL)
+
+ucell_funct(countexp2, ncores, gmtFile, maxRank = 1500)
 
 ssgsea_funct(countexp2, ncores, gmtFile)
 
@@ -27,6 +30,9 @@ genes in rows and cells in columns.}
 \item{aucMaxRank}{Number of highest-ranked genes of each cell that AUCell
 looks at. If \code{NULL}, the default of AUCell: 5\% of the genes of the matrix.}
 
+\item{maxRank}{Number of highest-ranked genes of each cell that UCell
+looks at. It has to be at least the size of the largest gene set.}
+
 \item{kcdf}{Kernel of GSVA, \code{"Poisson"} or \code{"Gaussian"}. If \code{NULL}, chosen
 from the data as described above.}
 }
@@ -35,8 +41,9 @@ A matrix with gene sets in rows and cells in columns.
 }
 \description{
 Thin wrappers around VISION, AUCell and GSVA (ssGSEA and GSVA), as used by
-scMetabolism. Sparse matrices are passed on as they are to VISION, AUCell
-and ssGSEA; \code{gsva_funct()} converts the matrix to a dense one.
+scMetabolism, and around UCell. Sparse matrices are passed on as they are
+to VISION, UCell and ssGSEA; \code{gsva_funct()} converts the matrix to a dense
+one.
 }
 \details{
 \code{vision_funct()} scales the counts of each cell to the median library size
@@ -44,8 +51,8 @@ and runs the scoring step of VISION (\code{calcSignatureScores()}). scMetabolism
 runs the whole \code{analyze()}, which also computes a latent space, projections
 and autocorrelations; the scores do not depend on them and are the same.
 The cells are not pooled, so there is one score per cell for any number of
-cells. VISION leaves out the gene sets with fewer than 5 genes in the
-matrix.
+cells. VISION uses the genes detected in at least 0.1\% of the cells and
+leaves out the gene sets with fewer than 5 of them.
 
 AUCell scores a gene set by the share of its genes among the \code{aucMaxRank}
 highest-ranked genes of the cell. Genes that are not detected in a cell are
@@ -55,11 +62,19 @@ short and warns if it is more than half. The cells are ranked and scored
 in blocks of 2,000, each with a seed taken from R's random number
 generator, so \code{set.seed()} before the call makes the AUCell scores
 reproducible, whatever the number of cores, and the ranks of all cells are
-never held in memory at once. Each block is converted to a dense matrix
+never held in memory at once. AUCell leaves out the gene sets with less
+than 20\% of their genes in the matrix. Each block is converted to a dense matrix
 (about 0.6 GB for 38,000 genes) before it is ranked: forked processes that
 read blocks of a sparse matrix through DelayedArray can wait forever when
 the R session has used several threads before, for example in
 \code{data.table::fread()}.
+
+UCell scores a gene set from the ranks of its genes among the \code{maxRank}
+highest-ranked genes of the cell, with ties given their mean rank, so its
+scores have no random part. \code{ucell_funct()} keeps the defaults of UCell:
+genes of a gene set that are not in the matrix count as not expressed.
+UCell reads a gene that ends in \code{-} as a gene expected to be low; gene
+symbols do not end that way.
 
 The Poisson kernel of GSVA is meant for integer counts. \code{gsva_funct()} uses
 it only if all values are whole numbers and the Gaussian kernel otherwise.
@@ -72,4 +87,7 @@ detected in the cell (Noureen et al. 2022); check them with
 Noureen N, Ye Z, Chen Y, Wang X, Zheng S (2022).
 Signature-scoring methods developed for bulk samples are not adequate for
 cancer single-cell RNA sequencing data. eLife 11:e71994.
+
+Andreatta M, Carmona SJ (2021). UCell: robust and scalable single-cell
+gene signature scoring. Comput Struct Biotechnol J 19:3796-3798.
 }

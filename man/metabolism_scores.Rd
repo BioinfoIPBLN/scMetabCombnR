@@ -30,8 +30,9 @@ deviations), \code{zscore} (distance from the mean expected under shuffled
 labels), \code{pvals} (permutation p-values) and \code{padj} (adjusted within each
 cell type). \code{metabolism_methods()} gives the names of the stored
 methods. \code{metabolism_gene_sets()} gives a data frame with every gene set
-of the GMT file, its number of genes, the number detected in the data
-and whether it was scored.
+of the GMT file, its number of genes, the number detected in the data,
+whether it passed the size filter (\code{kept}) and, in one column per
+method, whether that method scored it.
 }
 \description{
 \code{\link[=sc.compute.activity.score]{sc.compute.activity.score()}} stores the scores of each method as an assay

@@ -34,9 +34,11 @@
 #'
 #' @param matrix_UMI_norm Normalised expression matrix (dense or sparse) with
 #'   genes in rows and cells in columns, such as the output of
-#'   [sc.normalize()], or a Seurat object, whose counts are then used.
-#' @param gmtFile Path to a GMT file with the gene sets, or `"KEGG"` or
-#'   `"REACTOME"` for the bundled ones.
+#'   [sc.normalize()], or a Seurat object or SingleCellExperiment, whose
+#'   counts are then used.
+#' @param gmtFile Gene sets: the path to a GMT file, a keyword of
+#'   [bundled_gene_sets()] or a named list with one character vector of gene
+#'   symbols per gene set.
 #' @param outDir Output folder. Nothing is written if `NULL`.
 #' @param out.filename Prefix of the output files.
 #' @param label_cells Character vector with the cell type of every column of
@@ -88,20 +90,14 @@
 #' @export
 pathway_activity <- function(matrix_UMI_norm,gmtFile,outDir = NULL,out.filename="output_locasale",label_cells = NULL,cell_lines = NULL,num_perm = 1000, write_excel = F, write_envir = F, cores = 1, plots = TRUE, min_genes = 5, min_genes_filtered = 3, alternative = c("two.sided", "observed.direction"), sample = NULL, min_cells = 20, assay = "RNA"){
     alternative <- match.arg(alternative)
+    gene_set_input <- gmtFile
     gmtFile <- .resolve_gmt(gmtFile)
-    if(inherits(matrix_UMI_norm, "Seurat")){
-      seurat_object <- matrix_UMI_norm
-      matrix_UMI_norm <- .get_seurat_counts(seurat_object, assay = assay)
-      if(is.null(label_cells)){label_cells <- as.character(SeuratObject::Idents(seurat_object))}
-      if(is.character(sample) && length(sample) == 1){sample <- .cell_variable(seurat_object, sample, "sample")}
-      rm(seurat_object)
-    }
-    if(is.null(label_cells)){
-      label_cells <- colnames(matrix_UMI_norm)
-    } else if(length(label_cells) == 1 && endsWith(label_cells,".txt")){
-      label_cells <- readLines(label_cells)
-    }
-    label_cells <- as.character(label_cells)
+    if(.is_gene_set_list(gene_set_input)){on.exit(unlink(gmtFile), add = TRUE)}
+    input <- .matrix_and_labels(matrix_UMI_norm, label_cells, assay, sample)
+    matrix_UMI_norm <- input$matrix
+    label_cells <- input$labels
+    sample <- input$sample
+    rm(input)
     gene_sets <- gmtPathways(gmtFile)
 
     test <- .activity_test(matrix_UMI_norm, label_cells, gene_sets, n_perm = num_perm,

@@ -19,7 +19,8 @@
 #' @param overlap_number Number of methods in which a gene set has to be
 #'   significant.
 #' @param nCores Number of cores.
-#' @param gmtFile Path to the GMT file used for the scores.
+#' @param gmtFile Gene sets used for the scores: the path to the GMT file, a
+#'   keyword of [bundled_gene_sets()] or a named list.
 #' @param out.filepath Output folder. Nothing is written if `NULL`.
 #' @param out.filename Prefix of the output files.
 #' @param GO_terms Not implemented.
@@ -154,7 +155,7 @@ semantic_analyses <- function(input, overlap_number = 2, nCores = 5, gmtFile = N
 
     if(gene_similarity && length(pathways) > 0){
       if(is.null(gmtFile)){stop("'gmtFile' is needed for the comparison by shared genes.", call. = FALSE)}
-      pathway_list <- gmtPathways(gmtFile)
+      pathway_list <- if(.is_gene_set_list(gmtFile)) gmtFile else gmtPathways(.resolve_gmt(gmtFile))
       missing <- setdiff(pathways, names(pathway_list))
       if(length(missing) > 0){
         stop(length(missing), " gene sets of the tables are not in 'gmtFile', for example: ", missing[1], call. = FALSE)

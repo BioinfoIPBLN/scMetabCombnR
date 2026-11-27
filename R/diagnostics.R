@@ -27,7 +27,7 @@
 score_diagnostics <- function(obj, method = NULL, cell_type = NULL, assay = "RNA", min_cells = 20){
   input <- .scores_and_labels(obj, method, cell_type)
   scores <- input$scores
-  detected <- Matrix::colSums(.get_seurat_counts(obj, assay = assay) > 0)
+  detected <- Matrix::colSums(.object_counts(obj, assay = assay) > 0)
   correlate <- function(cells){
     ranked <- t(apply(scores[, cells, drop = FALSE], 1, rank))
     suppressWarnings(as.vector(stats::cor(t(ranked), rank(detected[cells]))))
@@ -43,7 +43,7 @@ score_diagnostics <- function(obj, method = NULL, cell_type = NULL, assay = "RNA
   }
   out <- data.frame(gene_set = rownames(scores), cor_detected = overall, cor_detected_within = within_median,
                     stringsAsFactors = FALSE)
-  sets <- obj@misc$scMetabCombnR$gene_sets
+  sets <- .get_info(obj)$gene_sets
   out$n_detected <- if(is.null(sets)) NA_real_ else sets$n_detected[match(out$gene_set, sets$gene_set)]
   attr(out, "detected_genes") <- detected
   out

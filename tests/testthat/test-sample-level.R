@@ -106,3 +106,70 @@ test_that("the functions take the scores and the metadata from a Seurat object",
   expect_identical(planted$n_same_direction, 6)
   expect_error(condition_contrast(obj, condition = "missing_column", sample = "sample"), "not a column")
 })
+
+design <- synthetic_design_counts()
+
+test_that("the gene-set test on summed counts finds the planted difference and its direction", {
+  before <- list.files(tempdir(), recursive = TRUE)
+  result <- quiet(pseudobulk_contrast(design$counts, design$sets, condition = design$cells$condition,
+                                      sample = design$cells$sample, cell_type = design$cells$cell_type))
+  expect_setequal(list.files(tempdir(), recursive = TRUE), before)
+  expect_identical(colnames(result), c("cell_type", "gene_set", "n_genes", "direction", "mean_logFC", "p_value", "padj",
+                                       "p_value_mixed", "padj_mixed", "n_control", "n_treated"))
+  expect_identical(attr(result, "comparison"), "treated minus control")
+  expect_identical(nrow(result), 2L * length(design$sets))
+  expect_true(all(result$n_control == 3 & result$n_treated == 3))
+
+  in_a <- result[result$cell_type == "typeA", ]
+  expect_identical(in_a$gene_set[1], "SET_1")
+  expect_identical(in_a$direction[1], "up")
+  expect_lt(in_a$padj[1], 0.05)
+  expect_gt(in_a$mean_logFC[1], 0.8)
+  expect_false(is.unsorted(in_a$p_value))
+  expect_equal(in_a$padj, stats::p.adjust(in_a$p_value, "BH"))
+  expect_true(all(result$padj[result$cell_type == "typeB"] > 0.05))
+  expect_true(all(result$padj[result$gene_set == "SET_2"] > 0.05))
+})
+
+test_that("the summed-count test takes the reference, a paired design, objects and metadata columns", {
+  swapped <- quiet(pseudobulk_contrast(design$counts, design$sets, condition = design$cells$condition,
+                                       sample = design$cells$sample, cell_type = design$cells$cell_type,
+                                       reference = "treated"))
+  planted <- swapped[swapped$cell_type == "typeA" & swapped$gene_set == "SET_1", ]
+  expect_identical(planted$direction, "down")
+  expect_lt(planted$mean_logFC, -0.8)
+
+  paired <- quiet(pseudobulk_contrast(design$counts, design$sets, condition = design$cells$condition,
+                                      sample = design$cells$sample, cell_type = design$cells$cell_type,
+                                      block = design$cells$donor))
+  expect_lt(paired$padj[paired$cell_type == "typeA" & paired$gene_set == "SET_1"], 0.05)
+
+  from_matrix <- quiet(pseudobulk_contrast(design$counts, design$sets, condition = design$cells$condition,
+                                           sample = design$cells$sample, cell_type = design$cells$cell_type))
+  metadata <- design$cells[, c("cell_type", "sample", "condition", "donor")]
+  rownames(metadata) <- colnames(design$counts)
+  seurat <- SeuratObject::CreateSeuratObject(design$counts, meta.data = metadata)
+  SeuratObject::Idents(seurat) <- design$cells$cell_type
+  expect_equal(quiet(pseudobulk_contrast(seurat, write_gmt(design$sets), condition = "condition", sample = "sample")),
+               from_matrix)
+  skip_if_not_installed("SingleCellExperiment")
+  sce <- SingleCellExperiment::SingleCellExperiment(assays = list(counts = design$counts), colData = metadata)
+  expect_equal(quiet(pseudobulk_contrast(sce, design$sets, condition = "condition", sample = "sample",
+                                         cell_type = "cell_type")), from_matrix)
+})
+
+test_that("the summed-count test refuses normalised values and reports what it skips", {
+  expect_error(pseudobulk_contrast(design$counts / 2, design$sets, condition = design$cells$condition,
+                                   sample = design$cells$sample, cell_type = design$cells$cell_type), "raw counts")
+  expect_error(pseudobulk_contrast(design$counts, design$sets, condition = design$cells$condition,
+                                   sample = design$cells$sample), "'cell_type' needs one value per cell")
+  none <- quiet(pseudobulk_contrast(design$counts, design$sets, condition = design$cells$condition,
+                                    sample = design$cells$sample, cell_type = design$cells$cell_type, min_cells = 61))
+  expect_identical(nrow(none), 0L)
+  expect_named(attr(none, "skipped"), c("typeA", "typeB"))
+  large_sets <- quiet(pseudobulk_contrast(design$counts, design$sets, condition = design$cells$condition,
+                                          sample = design$cells$sample, cell_type = design$cells$cell_type,
+                                          min.genes = 21))
+  expect_identical(nrow(large_sets), 0L)
+  expect_match(attr(large_sets, "skipped")[["typeA"]], "no gene set has between")
+})

@@ -91,3 +91,20 @@ test_that("fewer than 50 reference genes give a warning", {
                  "reference genes")
   expect_no_warning(suppressMessages(sc.normalize(obj, method = "tmm", rate_minimal_detection = lowest[[60]])))
 })
+
+test_that("library-size normalisation divides by the total count and needs no reference genes", {
+  counts <- as.matrix(data$counts)
+  totals <- colSums(counts)
+  normalised <- quiet(sc.normalize(obj, method = "library_size"))
+  expect_s4_class(normalised, "dgCMatrix")
+  expect_equal(as.matrix(normalised), t(t(counts) / (totals / mean(totals))))
+  expect_equal(unname(Matrix::colSums(normalised)), rep(mean(totals), ncol(counts)))
+  expect_no_warning(suppressMessages(sc.normalize(obj, method = "library_size", rate_minimal_detection = 1.1)))
+
+  out_dir <- file.path(tempdir(), "norm_library")
+  quiet(sc.normalize(obj, method = "library_size", rate_minimal_detection = 1.1, outDir = out_dir))
+  expect_identical(list.files(out_dir), "LibrarySize_umi.rds")
+  quiet(sc.normalize(obj, method = "library_size", rate_minimal_detection = 0.6, outDir = out_dir))
+  expect_setequal(list.files(out_dir), c("LibrarySize_umi.rds", "library_size_ratio_distribution.pdf"))
+  unlink(out_dir, recursive = TRUE)
+})

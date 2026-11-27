@@ -281,7 +281,7 @@ test_that("gene sets can be given as a named list or as a keyword", {
   expect_setequal(list.files(tempdir(), recursive = TRUE), before)
   expect_identical(formals(sc.compute.activity.score)$metabolism.type, "REACTOME")
   expect_error(quiet(sc.compute.activity.score(obj, metabolism.type = "KEGG")), "no longer distributed")
-  expect_error(quiet(sc.compute.activity.score(obj, metabolism.type = "HUMAN_GEM")), "No gene set has between")
+  expect_error(quiet(sc.compute.activity.score(obj, metabolism.type = "HUMAN_GEM")), "same species")
 })
 
 test_that("a SingleCellExperiment gives the same results as the Seurat object", {
@@ -294,10 +294,34 @@ test_that("a SingleCellExperiment gives the same results as the Seurat object", 
   SingleCellExperiment::colLabels(sce) <- data$labels
   set.seed(1); from_sce <- quiet(sc.compute.activity.score(sce, metabolism.type = data$gmt, ncores = 1, num.permut = 10))
   set.seed(1); from_seurat <- quiet(sc.compute.activity.score(obj, metabolism.type = data$gmt, ncores = 1, num.permut = 10))
-  expect_s4_class(from_sce, "Seurat")
+  expect_s4_class(from_sce, "SingleCellExperiment")
+  expect_identical(SingleCellExperiment::altExpNames(from_sce), "METABOLISM_aucell")
+  expect_identical(metabolism_methods(from_sce), "aucell")
   expect_equal(metabolism_scores(from_sce), metabolism_scores(from_seurat))
   expect_equal(metabolism_results(from_sce), metabolism_results(from_seurat))
-  expect_true(all(c("donor", "label") %in% colnames(from_sce@meta.data)))
+  expect_equal(metabolism_gene_sets(from_sce), metabolism_gene_sets(from_seurat))
+  expect_identical(top_gene_sets(from_sce, n = 3), top_gene_sets(from_seurat, n = 3))
+  expect_equal(score_diagnostics(from_sce), score_diagnostics(from_seurat))
+  donors <- sub("_.*", "", colnames(data$counts))
+  expect_equal(cell_type_effects(from_sce, sample = "donor"), cell_type_effects(from_seurat, sample = donors))
+  sets <- c("PLANTED_SET", "NULL_SET_1")
+  expect_s3_class(DotPlot.metabolism(from_sce, pathway = sets, phenotype = "label"), "ggplot")
+  expect_s3_class(BoxPlot.metabolism(from_sce, pathway = sets, phenotype = "label"), "ggplot")
+
+  both <- quiet(sc.compute.activity.score(from_sce, method = "ssGSEA", metabolism.type = data$gmt, ncores = 1, num.permut = 5))
+  expect_s4_class(both, "SingleCellExperiment")
+  expect_setequal(metabolism_methods(both), c("aucell", "ssgsea"))
+  expect_equal(metabolism_scores(both, "AUCell"), metabolism_scores(from_sce))
+  expect_equal(metabolism_results(both, "AUCell"), metabolism_results(from_sce))
+  expect_true(all(c("aucell", "ssgsea") %in% colnames(metabolism_gene_sets(both))))
+  planted <- combine_methods(both)
+  planted <- planted[planted$gene_set == "PLANTED_SET" & planted$cell_type == "alpha", ]
+  expect_identical(planted$n_methods, 2)
+
+  custom <- save_results(from_sce, metabolism_scores(from_sce)[, rev(colnames(from_sce))], name = "custom")
+  expect_equal(metabolism_scores(custom, "custom"), metabolism_scores(from_sce))
+  expect_equal(metabolism_results(custom, "custom")$score_collapsed_cell_type,
+               metabolism_results(from_sce)$score_collapsed_cell_type)
 
   expect_equal(quiet(pathway_activity(sce, data$gmt, num_perm = 0))$activity,
                quiet(pathway_activity(obj, data$gmt, num_perm = 0))$activity)

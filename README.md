@@ -12,8 +12,9 @@ one R package:
 Both run on any GMT file, so the analysis is not limited to metabolism. On top
 of them the package gives:
 
-- a comparison of two conditions with **samples as the unit**
-  (`condition_contrast()`);
+- two comparisons of conditions with **samples as the unit**: on the mean
+  score per sample (`condition_contrast()`) and on the summed counts per
+  sample (`pseudobulk_contrast()`);
 - effect sizes between cell types and whether they repeat in every sample
   (`cell_type_effects()`);
 - a check of whether scores follow the number of detected genes
@@ -55,9 +56,9 @@ Human gene symbols are expected.
 
 ## Workflow
 
-The input is a Seurat object whose identities (`Idents()`) are the cell types.
-A SingleCellExperiment is also accepted: it is converted to a Seurat object,
-with its `colLabels()` as cell types, and the result is that Seurat object.
+The input is a Seurat object whose identities (`Idents()`) are the cell types,
+or a SingleCellExperiment whose `colLabels()` are. The scores are stored in
+the object that was given, and every function below works on both.
 If the data come from several samples, keep the sample of each cell in the
 metadata: the sample is the unit for any comparison between conditions.
 
@@ -123,7 +124,9 @@ A score that correlates with the number of detected genes per cell measures
 sequencing depth or RNA content. This is known for ssGSEA and GSVA scores of
 single cells (Noureen et al. 2022). AUCell reports, when it runs, how many
 cells have fewer detected genes than its window (`aucMaxRank`); in those cells
-part of the score comes from genes ranked at random.
+part of the score comes from genes ranked at random. `aucMaxRank = "auto"`
+sets the window to the number of genes that 90% of the cells have detected,
+if that is smaller than the default of AUCell.
 
 ### 3. Compare conditions, with samples as the unit
 
@@ -136,6 +139,15 @@ For every cell type the scores are averaged per sample and the sample means
 are compared between the two conditions with limma. This is the test to
 report for a comparison between conditions. For a paired design give the
 donor as `block`.
+
+```r
+summed <- pseudobulk_contrast(seu, "REACTOME_METABOLISM", condition = "phase", sample = "sample")
+```
+
+`pseudobulk_contrast()` asks the same question without a score per cell: the
+counts of each sample are summed within the cell type, and every gene set is
+tested on the sums with the rotation test `fry()` of limma. It needs raw
+counts.
 
 ### 4. Differences between cell types
 
@@ -169,6 +181,7 @@ clusters the gene sets by the genes they share.
 
 ```r
 norm <- sc.normalize(seu, method = "deconvolution", rate_minimal_detection = 0.75)
+# droplet data with few reference genes: sc.normalize(seu, method = "library_size")
 
 set.seed(1)
 activity <- pathway_activity(norm, gmtFile = "REACTOME_METABOLISM",
@@ -180,7 +193,9 @@ activity <- pathway_activity(norm, gmtFile = "REACTOME_METABOLISM",
 
 `sc.normalize()` takes the genes detected in at least 75% of the cells of
 every cell type as reference and computes scran size factors on them, within
-cell types. `pathway_activity()` returns the activity, p-value, adjusted
+cell types. Droplet data often have too few such genes; the function then
+warns, and `method = "library_size"` divides by the total count of each cell
+instead. `pathway_activity()` returns the activity, p-value, adjusted
 p-value and z-score of every gene set in every cell type, the genes that
 entered each gene set and, with `sample`, in how many samples the activity is
 on the same side of 1. With `outDir` it also writes the tables and plots.
@@ -210,9 +225,9 @@ depth, cell cycle and mixed subpopulations all contribute.
   the data set at hand. With tens of thousands of cells most gene sets get a
   small p-value; use the effect size and the consistency over samples to
   judge a difference between cell types.
-- **Samples as the unit.** `condition_contrast()` is the test for a
-  comparison between conditions. With three samples per condition it detects
-  only large and consistent differences.
+- **Samples as the unit.** `condition_contrast()` and `pseudobulk_contrast()`
+  are the tests for a comparison between conditions. With three samples per
+  condition they detect only large and consistent differences.
 - **Two-sided.** The p-value of Xiao et al. (2019) is one-sided, on the side
   where the observed value falls. On data without any difference it is below
   0.05 in about 10% of the tests. The default here is two-sided;

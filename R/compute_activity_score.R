@@ -47,8 +47,8 @@
 #' number of cores.
 #'
 #' @param obj Seurat object whose identities (`Idents()`) are the cell types.
-#'   A SingleCellExperiment is converted to a Seurat object first: its
-#'   `counts` assay, its cell metadata, and its `colLabels()` as identities.
+#'   A SingleCellExperiment is also accepted: its `counts` assay is scored
+#'   and its `colLabels()` are the cell types.
 #' @param method One or several of `"VISION"`, `"AUCell"`, `"UCell"`,
 #'   `"ssGSEA"` and `"gsva"`, without regard to case. `"combined"` stands for
 #'   `c("VISION", "AUCell")`.
@@ -80,16 +80,19 @@
 #' @param assay Assay with the counts.
 #' @param min.genes,max.genes Smallest and largest number of detected genes of
 #'   a gene set for it to be scored.
-#' @param aucMaxRank Window of AUCell, see [aucell_funct()].
+#' @param aucMaxRank Window of AUCell: a number, `"auto"` or `NULL`, see
+#'   [aucell_funct()].
 #' @param ucellMaxRank Window of UCell, see [ucell_funct()].
 #' @param alternative `"two.sided"`, or `"observed.direction"` for the
 #'   one-sided p-value of Xiao et al. (2019), taken on the side where the
 #'   observed value falls. The latter is below 0.05 in about 10% of the tests
 #'   when there is no difference.
-#' @return A Seurat object with one assay `METABOLISM_<method>` per scoring
+#' @return The object with one assay `METABOLISM_<method>` per scoring
 #'   method (gene sets by cells) and, in `obj@misc$scMetabCombnR`, the tables
 #'   of each method: `score_collapsed_cell_type`, `effect_size`, `zscore`,
 #'   `pvals` and `padj`, all with gene sets in rows and cell types in columns.
+#'   A SingleCellExperiment comes back as a SingleCellExperiment, with the
+#'   scores as alternative experiments and the tables in its metadata.
 #'   Read them
 #'   with [metabolism_scores()] and [metabolism_results()];
 #'   [metabolism_gene_sets()] lists the gene sets with their number of
@@ -130,7 +133,8 @@ sc.compute.activity.score <- function(obj, method = "AUCell", imputation = F, nc
   }
   gmtFile <- .resolve_gmt(metabolism.type)
   if(.is_gene_set_list(metabolism.type)){on.exit(unlink(gmtFile), add = TRUE)}
-  obj <- .as_seurat(obj, assay = assay)
+  experiment <- if(.is_experiment(obj)) obj else NULL
+  obj <- .as_seurat(obj, assay = assay, with_scores = TRUE)
   .check_seurat(obj)
   message("Gene sets: ", gmtFile)
 
@@ -224,5 +228,6 @@ sc.compute.activity.score <- function(obj, method = "AUCell", imputation = F, nc
       .save_environment(environment(), file.path(out.filepath,paste0(filename,"_final_globalenvir_pvals.RData")))
     }
   }
+  if(!is.null(experiment)){return(.to_experiment(experiment, obj))}
   return(obj)
 }

@@ -18,7 +18,7 @@ DotPlot.metabolism <- function(obj, pathway, phenotype, norm = "y", method = NUL
   input.norm <- norm
   input.pathway <- pathway
   input.parameter <- phenotype
-  metadata <- obj@meta.data
+  metadata <- .cell_metadata(obj)
   metabolism.matrix <- metabolism_scores(obj, method)
 
   metadata[,input.parameter] <- as.character(metadata[,input.parameter])
@@ -97,7 +97,7 @@ DotPlot.metabolism <- function(obj, pathway, phenotype, norm = "y", method = NUL
       input.pathway <- pathway
       input.parameter <- phenotype
 
-      metadata <- obj@meta.data
+      metadata <- .cell_metadata(obj)
 
       # Create a data frame for plotting
       gg_table <- expand.grid(Phenotype = unique(metadata[,input.parameter]), 
@@ -156,7 +156,7 @@ BoxPlot.metabolism <- function(obj, pathway, phenotype, ncol = 1, method = NULL)
   input.pathway <- pathway
   input.parameter <- phenotype
   countexp.Seurat <- obj
-  metadata <- countexp.Seurat@meta.data
+  metadata <- .cell_metadata(countexp.Seurat)
   metabolism.matrix <- metabolism_scores(obj, method)
 
   metadata[,input.parameter] <- as.character(metadata[,input.parameter])

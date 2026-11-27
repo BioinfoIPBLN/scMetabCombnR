@@ -29,8 +29,8 @@ sc.compute.activity.score(
 }
 \arguments{
 \item{obj}{Seurat object whose identities (\code{Idents()}) are the cell types.
-A SingleCellExperiment is converted to a Seurat object first: its
-\code{counts} assay, its cell metadata, and its \code{colLabels()} as identities.}
+A SingleCellExperiment is also accepted: its \code{counts} assay is scored
+and its \code{colLabels()} are the cell types.}
 
 \item{method}{One or several of \code{"VISION"}, \code{"AUCell"}, \code{"UCell"},
 \code{"ssGSEA"} and \code{"gsva"}, without regard to case. \code{"combined"} stands for
@@ -78,7 +78,8 @@ test are \verb{<out.filename>_pvals.txt} and
 \item{min.genes, max.genes}{Smallest and largest number of detected genes of
 a gene set for it to be scored.}
 
-\item{aucMaxRank}{Window of AUCell, see \code{\link[=aucell_funct]{aucell_funct()}}.}
+\item{aucMaxRank}{Window of AUCell: a number, \code{"auto"} or \code{NULL}, see
+\code{\link[=aucell_funct]{aucell_funct()}}.}
 
 \item{alternative}{\code{"two.sided"}, or \code{"observed.direction"} for the
 one-sided p-value of Xiao et al. (2019), taken on the side where the
@@ -88,10 +89,12 @@ when there is no difference.}
 \item{ucellMaxRank}{Window of UCell, see \code{\link[=ucell_funct]{ucell_funct()}}.}
 }
 \value{
-A Seurat object with one assay \verb{METABOLISM_<method>} per scoring
+The object with one assay \verb{METABOLISM_<method>} per scoring
 method (gene sets by cells) and, in \code{obj@misc$scMetabCombnR}, the tables
 of each method: \code{score_collapsed_cell_type}, \code{effect_size}, \code{zscore},
 \code{pvals} and \code{padj}, all with gene sets in rows and cell types in columns.
+A SingleCellExperiment comes back as a SingleCellExperiment, with the
+scores as alternative experiments and the tables in its metadata.
 Read them
 with \code{\link[=metabolism_scores]{metabolism_scores()}} and \code{\link[=metabolism_results]{metabolism_results()}};
 \code{\link[=metabolism_gene_sets]{metabolism_gene_sets()}} lists the gene sets with their number of

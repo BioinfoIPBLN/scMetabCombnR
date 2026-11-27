@@ -1,8 +1,8 @@
 .scores_and_labels <- function(obj, method, cell_type){
-  if(inherits(obj, "Seurat")){
+  if(.is_object(obj)){
     scores <- metabolism_scores(obj, method)
     if(is.null(cell_type)){
-      cell_type <- as.character(SeuratObject::Idents(obj))
+      cell_type <- .cell_labels(obj)
     } else {
       cell_type <- as.character(.cell_variable(obj, cell_type, "cell_type"))
     }
@@ -14,6 +14,34 @@
     cell_type <- as.character(cell_type)
   }
   list(scores = scores, cell_type = cell_type)
+}
+
+.contrast_input <- function(obj, condition, sample, block, reference){
+  condition <- .cell_variable(obj, condition, "condition")
+  sample <- as.character(.cell_variable(obj, sample, "sample"))
+  block <- .cell_variable(obj, block, "block", allow_null = TRUE)
+
+  condition <- droplevels(as.factor(condition))
+  if(nlevels(condition) != 2){
+    stop("'condition' needs exactly two levels; it has: ", paste(levels(condition), collapse = ", "), call. = FALSE)
+  }
+  if(!is.null(reference)){
+    if(!reference %in% levels(condition)){stop("'reference' is not a level of 'condition'.", call. = FALSE)}
+    condition <- stats::relevel(condition, ref = as.character(reference))
+  }
+  per_sample <- tapply(as.character(condition), sample, function(x) length(unique(x)))
+  if(any(per_sample > 1)){
+    stop("Every sample has to belong to one condition; these do not: ",
+         paste(utils::head(names(per_sample)[per_sample > 1], 5), collapse = ", "),
+         ". For a paired design, give the donor as 'block' and a 'sample' unique to each donor and condition.",
+         call. = FALSE)
+  }
+  if(!is.null(block)){
+    block <- as.character(block)
+    per_sample <- tapply(block, sample, function(x) length(unique(x)))
+    if(any(per_sample > 1)){stop("Every sample has to belong to one block.", call. = FALSE)}
+  }
+  list(condition = condition, sample = sample, block = block)
 }
 
 .sample_means <- function(scores, sample, cell_type){
@@ -78,30 +106,10 @@
 #' @export
 condition_contrast <- function(obj, condition, sample, cell_type = NULL, method = NULL, block = NULL, reference = NULL, min_cells = 20){
   input <- .scores_and_labels(obj, method, cell_type)
-  condition <- .cell_variable(obj, condition, "condition")
-  sample <- as.character(.cell_variable(obj, sample, "sample"))
-  block <- .cell_variable(obj, block, "block", allow_null = TRUE)
-
-  condition <- droplevels(as.factor(condition))
-  if(nlevels(condition) != 2){
-    stop("'condition' needs exactly two levels; it has: ", paste(levels(condition), collapse = ", "), call. = FALSE)
-  }
-  if(!is.null(reference)){
-    if(!reference %in% levels(condition)){stop("'reference' is not a level of 'condition'.", call. = FALSE)}
-    condition <- stats::relevel(condition, ref = as.character(reference))
-  }
-  per_sample <- tapply(as.character(condition), sample, function(x) length(unique(x)))
-  if(any(per_sample > 1)){
-    stop("Every sample has to belong to one condition; these do not: ",
-         paste(utils::head(names(per_sample)[per_sample > 1], 5), collapse = ", "),
-         ". For a paired design, give the donor as 'block' and a 'sample' unique to each donor and condition.",
-         call. = FALSE)
-  }
-  if(!is.null(block)){
-    block <- as.character(block)
-    per_sample <- tapply(block, sample, function(x) length(unique(x)))
-    if(any(per_sample > 1)){stop("Every sample has to belong to one block.", call. = FALSE)}
-  }
+  design_input <- .contrast_input(obj, condition, sample, block, reference)
+  condition <- design_input$condition
+  sample <- design_input$sample
+  block <- design_input$block
 
   aggregated <- .sample_means(input$scores, sample, input$cell_type)
   info <- aggregated$info

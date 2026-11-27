@@ -28,7 +28,9 @@ genes in rows and cells in columns.}
 \item{gmtFile}{Path to a GMT file with the gene sets.}
 
 \item{aucMaxRank}{Number of highest-ranked genes of each cell that AUCell
-looks at. If \code{NULL}, the default of AUCell: 5\% of the genes of the matrix.}
+looks at. If \code{NULL}, the default of AUCell: 5\% of the genes of the matrix.
+\code{"auto"} takes the number of genes that 90\% of the cells have detected,
+if that is smaller than the default, and never fewer than 50.}
 
 \item{maxRank}{Number of highest-ranked genes of each cell that UCell
 looks at. It has to be at least the size of the largest gene set.}
@@ -58,7 +60,14 @@ AUCell scores a gene set by the share of its genes among the \code{aucMaxRank}
 highest-ranked genes of the cell. Genes that are not detected in a cell are
 ranked at random, so the window should not be larger than the number of
 genes detected in most cells; \code{aucell_funct()} reports how many cells fall
-short and warns if it is more than half. The cells are ranked and scored
+short and warns if it is more than half. \code{aucMaxRank = "auto"} sets the
+window from the data in that way. A narrower window makes the scores
+follow the number of detected genes less, and makes them depend more on
+the other genes of the cell: when many genes go up in one condition, the
+genes of a set can fall out of the window without having changed. In data
+of resting and activated T cells the score of the TCA cycle went down with
+the automatic window, while the genes of the set went up on the summed
+counts (\code{\link[=pseudobulk_contrast]{pseudobulk_contrast()}}). The cells are ranked and scored
 in blocks of 2,000, each with a seed taken from R's random number
 generator, so \code{set.seed()} before the call makes the AUCell scores
 reproducible, whatever the number of cores, and the ranks of all cells are

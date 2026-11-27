@@ -8,7 +8,8 @@ msigdb_gmt(
   collection = "C2",
   subcollection = NULL,
   species = "Homo sapiens",
-  file = tempfile(fileext = ".gmt")
+  file = tempfile(fileext = ".gmt"),
+  ...
 )
 }
 \arguments{
@@ -20,9 +21,14 @@ msigdb_gmt(
 below it: \code{"CP"} stands for all canonical pathways (BioCarta, KEGG, PID,
 Reactome, WikiPathways). \code{NULL} takes the whole collection.}
 
-\item{species}{Species, as understood by \code{msigdbr::msigdbr()}.}
+\item{species}{Species, as understood by \code{msigdbr::msigdbr()}. For another
+species than human, msigdbr gives the orthologues of the human gene
+sets.}
 
 \item{file}{Path of the GMT file; a temporary file by default.}
+
+\item{...}{Further arguments of \code{msigdbr::msigdbr()}, for example
+\code{db_species = "MM"} for the mouse collections of MSigDB.}
 }
 \value{
 The path of the file, to be passed as \code{metabolism.type} or
@@ -38,5 +44,7 @@ part of this package.
 \dontrun{
 reactome <- msigdb_gmt("C2", "CP:REACTOME")
 obj <- sc.compute.activity.score(obj, metabolism.type = reactome)
+mouse_reactome <- msigdb_gmt("C2", "CP:REACTOME", species = "Mus musculus")
+mouse_hallmark <- msigdb_gmt("MH", species = "Mus musculus", db_species = "MM")
 }
 }

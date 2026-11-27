@@ -67,24 +67,30 @@ write_gmt <- function(gene_sets, file = tempfile(fileext = ".gmt"), description 
 #'   `"CP:REACTOME"`. A name without a colon also selects the subcollections
 #'   below it: `"CP"` stands for all canonical pathways (BioCarta, KEGG, PID,
 #'   Reactome, WikiPathways). `NULL` takes the whole collection.
-#' @param species Species, as understood by `msigdbr::msigdbr()`.
+#' @param species Species, as understood by `msigdbr::msigdbr()`. For another
+#'   species than human, msigdbr gives the orthologues of the human gene
+#'   sets.
 #' @param file Path of the GMT file; a temporary file by default.
+#' @param ... Further arguments of `msigdbr::msigdbr()`, for example
+#'   `db_species = "MM"` for the mouse collections of MSigDB.
 #' @return The path of the file, to be passed as `metabolism.type` or
 #'   `gmtFile`.
 #' @examples
 #' \dontrun{
 #' reactome <- msigdb_gmt("C2", "CP:REACTOME")
 #' obj <- sc.compute.activity.score(obj, metabolism.type = reactome)
+#' mouse_reactome <- msigdb_gmt("C2", "CP:REACTOME", species = "Mus musculus")
+#' mouse_hallmark <- msigdb_gmt("MH", species = "Mus musculus", db_species = "MM")
 #' }
 #' @export
 msigdb_gmt <- function(collection = "C2", subcollection = NULL, species = "Homo sapiens",
-                       file = tempfile(fileext = ".gmt")){
+                       file = tempfile(fileext = ".gmt"), ...){
   .need("msigdbr", "to get gene sets from MSigDB")
   msigdbr <- getExportedValue("msigdbr", "msigdbr")
   table <- if("collection" %in% names(formals(msigdbr))){
-    msigdbr(species = species, collection = collection)
+    msigdbr(species = species, collection = collection, ...)
   } else {
-    msigdbr(species = species, category = collection)
+    msigdbr(species = species, category = collection, ...)
   }
   table <- as.data.frame(table, stringsAsFactors = FALSE)
   if(nrow(table) == 0){
@@ -202,6 +208,10 @@ num_of_pathways <- function (gmtFile, overlapgenes){
                       stringsAsFactors = FALSE)
   sizes$kept <- sizes$n_detected >= min.genes & sizes$n_detected <= max.genes
   if(!any(sizes$kept)){
+    if(sum(sizes$n_detected) == 0){
+      stop("None of the genes of the gene sets are in the data. ",
+           "Check that both use gene symbols of the same species.", call. = FALSE)
+    }
     stop("No gene set has between ", min.genes, " and ", max.genes, " detected genes.", call. = FALSE)
   }
   filtered <- tempfile(fileext = ".gmt")

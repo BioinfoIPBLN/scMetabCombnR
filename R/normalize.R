@@ -16,11 +16,16 @@
 #' factors from a handful of genes are unstable; the function warns below 50
 #' reference genes.
 #'
+#' `"library_size"` needs no reference genes: the counts of each cell are
+#' divided by its total count, scaled to a mean of 1 over the cells. It is
+#' the method to use when the reference genes are too few.
+#'
 #' @param inputrds Seurat object whose identities (`Idents()`) are the cell
 #'   types, or the path to an RDS file with one. A SingleCellExperiment is
 #'   also accepted; its `colLabels()` are the cell types.
 #' @param method One of `"deconvolution"` (scran), `"upper_quartile"` and
-#'   `"tmm"` (edgeR), `"rle"` (DESeq2 median of ratios) or `"sctransform"`.
+#'   `"tmm"` (edgeR), `"rle"` (DESeq2 median of ratios), `"sctransform"` or
+#'   `"library_size"`.
 #' @param rate_minimal_detection Minimum fraction of cells of every cell type
 #'   in which a reference gene must be detected, for example `0.75`.
 #' @param outDir Output folder. Nothing is written if `NULL`.
@@ -35,14 +40,16 @@
 #' @return Invisibly, the normalised matrix (sparse, genes in rows and cells in
 #'   columns). If `outDir` is given, the matrix is also written there as
 #'   `Deconvolution_umi.rds`, `UpperQuartile_umi.rds`, `TMM_umi.rds`,
-#'   `RLE_umi.rds` or `sctransform_umi.rds`, with the plot
-#'   `<method>_ratio_distribution.pdf` next to it.
+#'   `RLE_umi.rds`, `sctransform_umi.rds` or `LibrarySize_umi.rds`, with the
+#'   plot `<method>_ratio_distribution.pdf` next to it if there are reference
+#'   genes.
 #' @references Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the
 #'   tumor microenvironment at single cell resolution. Nat Commun 10:3763.
 #' @export sc.normalize
 sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detection = 0.75, outDir = NULL, cores = 1, write_envir = FALSE, assay = "RNA", by_cell_type = TRUE){
     methods <- c(deconvolution = "Deconvolution_umi.rds", upper_quartile = "UpperQuartile_umi.rds",
-                 tmm = "TMM_umi.rds", rle = "RLE_umi.rds", sctransform = "sctransform_umi.rds")
+                 tmm = "TMM_umi.rds", rle = "RLE_umi.rds", sctransform = "sctransform_umi.rds",
+                 library_size = "LibrarySize_umi.rds")
     if(!method %in% names(methods)){
       stop("'method' must be one of: ", paste(names(methods), collapse = ", "), call. = FALSE)
     }
@@ -59,11 +66,11 @@ sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detect
     rate_detection <- .group_means(detected, all_cell_type)
     low_dropout_genes <- rownames(matrix_counts)[rowSums(rate_detection >= rate_minimal_detection) >= length(cell_lines)]
     message("Reference genes: ", length(low_dropout_genes))
-    if(length(low_dropout_genes) == 0){
+    if(method != "library_size" && length(low_dropout_genes) == 0){
       stop("No gene is detected in at least ", rate_minimal_detection, " of the cells of every cell type, ",
            "so there are no reference genes for the size factors.", call. = FALSE)
     }
-    if(length(low_dropout_genes) < 50){
+    if(method != "library_size" && length(low_dropout_genes) < 50){
       warning("Only ", length(low_dropout_genes), " reference genes are detected in at least ", rate_minimal_detection,
               " of the cells of every cell type. Size factors from so few genes are unstable; check the normalised ",
               "library sizes, or scale the counts by library size instead.", call. = FALSE)
@@ -76,7 +83,14 @@ sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detect
       factors <- edgeR::calcNormFactors(reference_dense, method = edger_method, ...) * colSums(reference_dense)
       factors / mean(factors)
     }
-    if(method == "upper_quartile"){
+    if(method == "library_size"){
+      library_size <- Matrix::colSums(matrix_counts)
+      if(any(library_size <= 0)){
+        stop("Cells without counts cannot be normalised by library size; remove them first.", call. = FALSE)
+      }
+      matrix_umi_norm <- divide(library_size / mean(library_size))
+
+    } else if(method == "upper_quartile"){
       matrix_umi_norm <- divide(edger_factors("upperquartile", p = 0.75))
 
     } else if(method == "tmm"){
@@ -114,6 +128,7 @@ sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detect
       saveRDS(matrix_umi_norm, file.path(outDir, methods[[method]]))
 
       shared <- intersect(low_dropout_genes, rownames(matrix_umi_norm))
+      if(length(shared) > 0){
       reference_means <- .group_means(matrix_umi_norm[shared, , drop = FALSE], all_cell_type)
       reference_ratio <- reference_means / rowMeans(reference_means)
       datos <- data.frame(Var2 = factor(rep(colnames(reference_ratio), each = nrow(reference_ratio)),
@@ -126,6 +141,7 @@ sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detect
            ylim(c(0,2.5)) + labs(title = paste0("Method: ", method))
       suppressWarnings(ggsave(file.path(outDir,paste0(method,"_ratio_distribution.pdf")),
                               UMI_norm_boxplot, width = 3.5, height = 2.5))
+      }
 
       if(write_envir){
         .save_environment(environment(), file.path(outDir,paste0(method,"_globalenvir.RData")))

@@ -5,7 +5,7 @@
 \alias{metabolism_results}
 \alias{metabolism_methods}
 \alias{metabolism_gene_sets}
-\title{Scores and tables stored in the Seurat object}
+\title{Scores and tables stored in the object}
 \usage{
 metabolism_scores(obj, method = NULL)
 
@@ -16,7 +16,8 @@ metabolism_methods(obj)
 metabolism_gene_sets(obj)
 }
 \arguments{
-\item{obj}{Seurat object returned by \code{\link[=sc.compute.activity.score]{sc.compute.activity.score()}}.}
+\item{obj}{Seurat object or SingleCellExperiment returned by
+\code{\link[=sc.compute.activity.score]{sc.compute.activity.score()}}.}
 
 \item{method}{Scoring method, without regard to case. If \code{NULL}, the last
 method that was run.}
@@ -39,5 +40,8 @@ method, whether that method scored it.
 named \verb{METABOLISM_<method>} and the tables per cell type in
 \code{obj@misc$scMetabCombnR}. Seurat does not allow underscores in feature
 names, so the gene sets are renamed inside the assay; these functions give
-the scores and tables back with the names of the GMT file.
+the scores and tables back with the names of the GMT file. In a
+SingleCellExperiment the scores of each method are an alternative
+experiment of that name and the tables are in
+\code{metadata(obj)$scMetabCombnR}; the functions work on both kinds of object.
 }

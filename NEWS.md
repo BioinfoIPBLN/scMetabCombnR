@@ -1,3 +1,50 @@
+# scMetabCombnR 0.4.0
+
+Additions. The existing functions give the same results as in 0.3.0, except
+that a SingleCellExperiment now comes back as a SingleCellExperiment.
+
+## Samples as the unit
+
+- New `pseudobulk_contrast()`: a second comparison of two conditions with
+  samples as the unit. The counts of each sample are summed within the cell
+  type and every gene set is tested on the sums with the rotation test
+  `fry()` of limma, after `voom()`. It does not go through a score per cell.
+
+## Scoring
+
+- `aucMaxRank = "auto"` sets the window of AUCell to the number of genes that
+  90% of the cells have detected, if that is smaller than the default of
+  AUCell (5% of the genes) and not below 50. The default is unchanged. On
+  the data of the vignette the automatic window leaves 21 of 2,890 gene sets
+  that follow the number of detected genes (290 with the default window).
+  It also has a cost: scores depend more on the other genes of the cell. In
+  data of resting and activated T cells the TCA cycle went down with the
+  automatic window while its genes went up on the summed counts.
+
+## Normalisation
+
+- `sc.normalize(method = "library_size")`: counts divided by the total count
+  of the cell, scaled to a mean of 1. It needs no reference genes.
+
+## SingleCellExperiment
+
+- `sc.compute.activity.score()` returns a SingleCellExperiment when it is
+  given one: the scores of each method are an alternative experiment
+  `METABOLISM_<method>` and the tables are in `metadata(obj)$scMetabCombnR`.
+  In 0.3.0 the result was a Seurat object.
+- `metabolism_scores()`, `metabolism_results()`, `metabolism_methods()`,
+  `metabolism_gene_sets()`, `save_results()`, `condition_contrast()`,
+  `cell_type_effects()`, `score_diagnostics()`, `top_gene_sets()`,
+  `combine_methods()`, `DotPlot.metabolism()` and `BoxPlot.metabolism()` work
+  on both kinds of object.
+
+## Other
+
+- Gene sets of another species than the data stop with a message that says
+  so. Before, the message was that no gene set had 10 to 500 detected genes.
+- The vignette uses `"auto"`, `sc.normalize(method = "library_size")` and
+  `pseudobulk_contrast()`.
+
 # scMetabCombnR 0.3.0
 
 Extensions. The existing functions give the same results as in 0.2.1; what

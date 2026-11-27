@@ -53,8 +53,46 @@
   is.list(x) && !is.data.frame(x)
 }
 
-.as_seurat <- function(obj, assay = "RNA"){
-  if(!inherits(obj, "SummarizedExperiment")){return(obj)}
+.is_experiment <- function(obj){
+  inherits(obj, "SummarizedExperiment")
+}
+
+.is_object <- function(obj){
+  inherits(obj, "Seurat") || .is_experiment(obj)
+}
+
+.get_info <- function(obj){
+  if(.is_experiment(obj)) obj@metadata$scMetabCombnR else obj@misc$scMetabCombnR
+}
+
+.set_info <- function(obj, info){
+  if(.is_experiment(obj)){
+    obj@metadata$scMetabCombnR <- info
+  } else {
+    obj@misc$scMetabCombnR <- info
+  }
+  obj
+}
+
+.cell_metadata <- function(obj){
+  if(.is_experiment(obj)){
+    .need("SummarizedExperiment", "to read a SingleCellExperiment")
+    metadata <- as.data.frame(SummarizedExperiment::colData(obj))
+    rownames(metadata) <- colnames(obj)
+    return(metadata)
+  }
+  obj@meta.data
+}
+
+.cell_labels <- function(obj){
+  if(.is_experiment(obj)){
+    labels <- .cell_metadata(obj)[["label"]]
+    return(if(is.null(labels)) rep("all_cells", ncol(obj)) else as.character(labels))
+  }
+  as.character(SeuratObject::Idents(obj))
+}
+
+.experiment_counts <- function(obj, assay = "RNA"){
   .need("SummarizedExperiment", "to read a SingleCellExperiment")
   available <- SummarizedExperiment::assayNames(obj)
   if(length(available) == 0){stop("The SingleCellExperiment has no assays.", call. = FALSE)}
@@ -64,8 +102,25 @@
   if(is.null(rownames(counts)) || is.null(colnames(counts))){
     stop("The SingleCellExperiment needs gene names as row names and cell names as column names.", call. = FALSE)
   }
-  metadata <- as.data.frame(SummarizedExperiment::colData(obj))
-  rownames(metadata) <- colnames(counts)
+  attr(counts, "source_assay") <- source_assay
+  counts
+}
+
+.object_counts <- function(obj, assay = "RNA"){
+  if(.is_experiment(obj)){
+    counts <- .experiment_counts(obj, assay)
+    attr(counts, "source_assay") <- NULL
+    return(counts)
+  }
+  .get_seurat_counts(obj, assay = assay)
+}
+
+.as_seurat <- function(obj, assay = "RNA", with_scores = FALSE){
+  if(!.is_experiment(obj)){return(obj)}
+  counts <- .experiment_counts(obj, assay)
+  source_assay <- attr(counts, "source_assay")
+  attr(counts, "source_assay") <- NULL
+  metadata <- .cell_metadata(obj)
   labels <- metadata[["label"]]
   message("SingleCellExperiment: assay '", source_assay, "', ", ncol(counts), " cells",
           if(is.null(labels)) "; no colLabels(), so all cells are one cell type" else "; colLabels() as cell types")
@@ -74,8 +129,44 @@
   } else {
     seurat <- SeuratObject::CreateSeuratObject(counts = counts, assay = assay, meta.data = metadata)
   }
-  SeuratObject::Idents(seurat) <- if(is.null(labels)) rep("all_cells", ncol(counts)) else as.character(labels)
+  SeuratObject::Idents(seurat) <- .cell_labels(obj)
+  info <- if(with_scores) .get_info(obj) else NULL
+  for(name in names(info$results)){
+    seurat <- .store_scores(seurat, .stored_scores(obj, info$results[[name]]), name)
+    tables <- info$results[[name]][setdiff(names(info$results[[name]]), c("assay", "features"))]
+    seurat@misc$scMetabCombnR$results[[name]][names(tables)] <- tables
+  }
+  for(element in intersect(c("gene_sets", "gene_set_file", "last"), names(info))){
+    seurat@misc$scMetabCombnR[[element]] <- info[[element]]
+  }
   seurat
+}
+
+.to_experiment <- function(experiment, seurat){
+  .need("SingleCellExperiment", "to store the scores in a SingleCellExperiment")
+  if(!inherits(experiment, "SingleCellExperiment")){
+    experiment <- methods::as(experiment, "SingleCellExperiment")
+  }
+  info <- seurat@misc$scMetabCombnR
+  for(name in names(info$results)){
+    scores <- metabolism_scores(seurat, name)
+    SingleCellExperiment::altExp(experiment, info$results[[name]]$assay) <-
+      SummarizedExperiment::SummarizedExperiment(assays = list(scores = scores))
+    info$results[[name]]$features <- stats::setNames(rownames(scores), rownames(scores))
+  }
+  .set_info(experiment, info)
+}
+
+.stored_scores <- function(obj, entry){
+  if(.is_experiment(obj)){
+    .need("SingleCellExperiment", "to read the scores of a SingleCellExperiment")
+    scores <- as.matrix(SummarizedExperiment::assay(SingleCellExperiment::altExp(obj, entry$assay), "scores"))
+    colnames(scores) <- colnames(obj)
+  } else {
+    scores <- as.matrix(.get_assay_data(obj[[entry$assay]]))
+  }
+  rownames(scores) <- unname(entry$features[rownames(scores)])
+  scores
 }
 
 .get_assay_data <- function(assay_obj){
@@ -94,41 +185,48 @@
   scores <- as.matrix(scores)
   if(identical(colnames(scores), colnames(obj))){return(scores)}
   if(ncol(scores) != ncol(obj)){
-    stop("The score matrix has ", ncol(scores), " cells and the Seurat object ", ncol(obj), ".", call. = FALSE)
+    stop("The score matrix has ", ncol(scores), " cells and the object ", ncol(obj), ".", call. = FALSE)
   }
   if(setequal(colnames(scores), colnames(obj))){
     return(scores[, colnames(obj), drop = FALSE])
   }
-  message("The cell names of the scores differ from those of the Seurat object; the cells are matched by position.")
+  message("The cell names of the scores differ from those of the object; the cells are matched by position.")
   colnames(scores) <- colnames(obj)
   scores
 }
 
 .store_scores <- function(obj, scores, name){
   scores <- .align_scores(obj, scores)
-  features <- make.unique(gsub("[_|]", "-", rownames(scores)))
   assay_name <- .score_assay_name(name)
-  stored <- scores
-  rownames(stored) <- features
-  withCallingHandlers(
-    obj[[assay_name]] <- SeuratObject::CreateAssayObject(
-      data = stored,
-      key = paste0(tolower(gsub("[^[:alnum:]]", "", assay_name)), "_")
-    ),
-    warning = function(w){
-      if(grepl("counts isn't present|No layers found", conditionMessage(w))){invokeRestart("muffleWarning")}
-    }
-  )
-  info <- obj@misc$scMetabCombnR
+  if(.is_experiment(obj)){
+    .need("SingleCellExperiment", "to store the scores in a SingleCellExperiment")
+    if(!inherits(obj, "SingleCellExperiment")){obj <- methods::as(obj, "SingleCellExperiment")}
+    features <- rownames(scores)
+    SingleCellExperiment::altExp(obj, assay_name) <-
+      SummarizedExperiment::SummarizedExperiment(assays = list(scores = scores))
+  } else {
+    features <- make.unique(gsub("[_|]", "-", rownames(scores)))
+    stored <- scores
+    rownames(stored) <- features
+    withCallingHandlers(
+      obj[[assay_name]] <- SeuratObject::CreateAssayObject(
+        data = stored,
+        key = paste0(tolower(gsub("[^[:alnum:]]", "", assay_name)), "_")
+      ),
+      warning = function(w){
+        if(grepl("counts isn't present|No layers found", conditionMessage(w))){invokeRestart("muffleWarning")}
+      }
+    )
+  }
+  info <- .get_info(obj)
   if(is.null(info)){info <- list(results = list())}
   info$results[[name]] <- list(assay = assay_name, features = setNames(rownames(scores), features))
   info$last <- name
-  obj@misc$scMetabCombnR <- info
-  obj
+  .set_info(obj, info)
 }
 
 .pick_method <- function(obj, method = NULL){
-  info <- obj@misc$scMetabCombnR
+  info <- .get_info(obj)
   if(is.null(info) || length(info$results) == 0){
     stop("This object has no scores of scMetabCombnR; run sc.compute.activity.score() first.", call. = FALSE)
   }
@@ -140,15 +238,19 @@
   names(info$results)[hit]
 }
 
-#' Scores and tables stored in the Seurat object
+#' Scores and tables stored in the object
 #'
 #' [sc.compute.activity.score()] stores the scores of each method as an assay
 #' named `METABOLISM_<method>` and the tables per cell type in
 #' `obj@misc$scMetabCombnR`. Seurat does not allow underscores in feature
 #' names, so the gene sets are renamed inside the assay; these functions give
-#' the scores and tables back with the names of the GMT file.
+#' the scores and tables back with the names of the GMT file. In a
+#' SingleCellExperiment the scores of each method are an alternative
+#' experiment of that name and the tables are in
+#' `metadata(obj)$scMetabCombnR`; the functions work on both kinds of object.
 #'
-#' @param obj Seurat object returned by [sc.compute.activity.score()].
+#' @param obj Seurat object or SingleCellExperiment returned by
+#'   [sc.compute.activity.score()].
 #' @param method Scoring method, without regard to case. If `NULL`, the last
 #'   method that was run.
 #' @return `metabolism_scores()` gives a matrix with gene sets in rows and
@@ -165,24 +267,21 @@
 #' @export
 metabolism_scores <- function(obj, method = NULL){
   method <- .pick_method(obj, method)
-  entry <- obj@misc$scMetabCombnR$results[[method]]
-  scores <- as.matrix(.get_assay_data(obj[[entry$assay]]))
-  rownames(scores) <- unname(entry$features[rownames(scores)])
-  scores
+  .stored_scores(obj, .get_info(obj)$results[[method]])
 }
 
 #' @rdname metabolism_scores
 #' @export
 metabolism_results <- function(obj, method = NULL){
   method <- .pick_method(obj, method)
-  entry <- obj@misc$scMetabCombnR$results[[method]]
+  entry <- .get_info(obj)$results[[method]]
   entry[setdiff(names(entry), c("assay", "features"))]
 }
 
 #' @rdname metabolism_scores
 #' @export
 metabolism_methods <- function(obj){
-  names(obj@misc$scMetabCombnR$results)
+  names(.get_info(obj)$results)
 }
 
 .check_seurat <- function(obj){
@@ -199,7 +298,7 @@ metabolism_methods <- function(obj){
 #' @export
 metabolism_gene_sets <- function(obj){
   .pick_method(obj)
-  obj@misc$scMetabCombnR$gene_sets
+  .get_info(obj)$gene_sets
 }
 
 .cell_variable <- function(obj, value, what, allow_null = FALSE){
@@ -208,11 +307,12 @@ metabolism_gene_sets <- function(obj){
     stop("'", what, "' is missing.", call. = FALSE)
   }
   n_cells <- ncol(obj)
-  if(inherits(obj, "Seurat") && is.character(value) && length(value) == 1 && n_cells != 1){
-    if(!value %in% colnames(obj@meta.data)){
+  if(.is_object(obj) && is.character(value) && length(value) == 1 && n_cells != 1){
+    metadata <- .cell_metadata(obj)
+    if(!value %in% colnames(metadata)){
       stop("'", value, "' (", what, ") is not a column of the metadata of the object.", call. = FALSE)
     }
-    value <- obj@meta.data[[value]]
+    value <- metadata[[value]]
   }
   if(length(value) != n_cells){
     stop("'", what, "' needs one value per cell or the name of a metadata column.", call. = FALSE)

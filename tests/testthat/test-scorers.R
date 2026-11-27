@@ -103,3 +103,24 @@ test_that("UCell gives the same scores on one and on several cores", {
   expect_equal(quiet(ucell_funct(data$counts, 2, data$gmt, maxRank = 150)),
                quiet(ucell_funct(data$counts, 1, data$gmt, maxRank = 150)))
 })
+
+test_that("the automatic window of AUCell follows the genes detected per cell", {
+  auto_window <- scMetabCombnR:::.auto_window
+  expect_identical(auto_window(rep(3000, 10), 20000), 1000L)
+  expect_identical(auto_window(rep(400, 10), 20000), 400L)
+  expect_identical(auto_window(rep(10, 10), 20000), 50L)
+  expect_identical(auto_window(rep(150, 10), 200), 10L)
+  expect_identical(auto_window(c(rep(300, 2), rep(900, 18)), 20000), 840L)
+
+  wide <- synthetic_data(n_genes = 2000, n_per_group = 20, set_size = 20)
+  detected <- Matrix::colSums(wide$counts > 0)
+  window <- auto_window(detected, nrow(wide$counts))
+  expect_lte(window, 100L)
+  expect_message(suppressWarnings(aucell_funct(wide$counts, 1, wide$gmt, aucMaxRank = "auto")),
+                 paste("looks at the", window, "highest-ranked genes"))
+  set.seed(3); auto <- quiet(aucell_funct(wide$counts, 1, wide$gmt, aucMaxRank = "auto"))
+  set.seed(3); same <- quiet(aucell_funct(wide$counts, 1, wide$gmt, aucMaxRank = window))
+  expect_equal(auto, same)
+  expect_error(aucell_funct(data$counts, 1, data$gmt, aucMaxRank = "wide"), "'aucMaxRank' must be")
+  expect_error(aucell_funct(data$counts, 1, data$gmt, aucMaxRank = c(5, 10)), "'aucMaxRank' must be")
+})

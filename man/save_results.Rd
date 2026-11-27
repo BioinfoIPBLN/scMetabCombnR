@@ -16,7 +16,8 @@ save_results(
 )
 }
 \arguments{
-\item{obj}{Seurat object whose identities are the cell types.}
+\item{obj}{Seurat object whose identities are the cell types, or
+SingleCellExperiment whose \code{colLabels()} are.}
 
 \item{signature_exp}{Matrix or data frame with gene sets in rows and cells
 in columns. The columns are put in the order of the cells of \code{obj} by
@@ -37,7 +38,7 @@ message.}
 \verb{<out.filename>_<name>_globalenvir.RData}.}
 }
 \value{
-The Seurat object with the scores added.
+The object with the scores added.
 }
 \description{
 Adds the score matrix to the Seurat object as the assay

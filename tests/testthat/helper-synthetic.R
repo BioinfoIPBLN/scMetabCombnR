@@ -144,3 +144,27 @@ synthetic_scores <- function(n_sets = 30, samples_per_condition = 3, cells_per_s
   })
   list(scores = scores, cells = design)
 }
+
+synthetic_design_counts <- function(n_genes = 300, samples_per_condition = 3, cells_per_sample = 60,
+                                    cell_types = c("typeA", "typeB"), n_sets = 12, set_size = 20, seed = 11){
+  scMetabCombnR:::.with_seed(seed, {
+    samples <- paste0("sample", seq_len(2 * samples_per_condition))
+    cells <- expand.grid(cell = seq_len(cells_per_sample), cell_type = cell_types, sample = samples,
+                         stringsAsFactors = FALSE)
+    cells$condition <- ifelse(cells$sample %in% samples[seq_len(samples_per_condition)], "control", "treated")
+    cells$donor <- paste0("donor", (match(cells$sample, samples) - 1) %% samples_per_condition + 1)
+    mu <- stats::rgamma(n_genes, shape = 0.8, rate = 0.3) + 0.2
+    depth <- stats::setNames(stats::runif(length(samples), 0.7, 1.4), samples)
+    lambda <- outer(mu, depth[cells$sample])
+    genes <- paste0("GENE", seq_len(n_genes))
+    sets <- stats::setNames(lapply(seq_len(n_sets), function(i) genes[(i - 1) * set_size + seq_len(set_size)]),
+                            paste0("SET_", seq_len(n_sets)))
+    planted <- cells$cell_type == "typeA" & cells$condition == "treated"
+    lambda[match(sets$SET_1, genes), planted] <- lambda[match(sets$SET_1, genes), planted] * 2.5
+    one_sample <- cells$sample == "sample1"
+    lambda[match(sets$SET_2, genes), one_sample] <- lambda[match(sets$SET_2, genes), one_sample] * 2.5
+    counts <- matrix(stats::rpois(length(lambda), lambda), n_genes, nrow(cells),
+                     dimnames = list(genes, paste0("cell", seq_len(nrow(cells)))))
+  })
+  list(counts = methods::as(counts, "CsparseMatrix"), cells = cells, sets = sets)
+}

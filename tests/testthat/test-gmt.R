@@ -65,4 +65,11 @@ test_that("msigdb_gmt writes a collection of MSigDB as a GMT file", {
   expect_true(any(startsWith(names(canonical), "REACTOME_")))
   expect_false(any(lengths(canonical) == 0))
   expect_error(msigdb_gmt("C2", "not_a_subcollection"), "Not a subcollection")
+
+  mouse <- gmtPathways(msigdb_gmt("H", species = "Mus musculus"))
+  expect_length(mouse, 50)
+  expect_true(all(c("Hk2", "Ldha") %in% mouse$HALLMARK_GLYCOLYSIS))
+  native <- tryCatch(msigdb_gmt("MH", species = "Mus musculus", db_species = "MM"), error = function(e) NULL)
+  skip_if(is.null(native), "the mouse collections of MSigDB are not available")
+  expect_length(gmtPathways(native), 50)
 })

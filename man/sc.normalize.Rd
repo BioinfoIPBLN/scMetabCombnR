@@ -21,7 +21,8 @@ types, or the path to an RDS file with one. A SingleCellExperiment is
 also accepted; its \code{colLabels()} are the cell types.}
 
 \item{method}{One of \code{"deconvolution"} (scran), \code{"upper_quartile"} and
-\code{"tmm"} (edgeR), \code{"rle"} (DESeq2 median of ratios) or \code{"sctransform"}.}
+\code{"tmm"} (edgeR), \code{"rle"} (DESeq2 median of ratios), \code{"sctransform"} or
+\code{"library_size"}.}
 
 \item{rate_minimal_detection}{Minimum fraction of cells of every cell type
 in which a reference gene must be detected, for example \code{0.75}.}
@@ -44,8 +45,9 @@ pools all cells in one cluster.}
 Invisibly, the normalised matrix (sparse, genes in rows and cells in
 columns). If \code{outDir} is given, the matrix is also written there as
 \code{Deconvolution_umi.rds}, \code{UpperQuartile_umi.rds}, \code{TMM_umi.rds},
-\code{RLE_umi.rds} or \code{sctransform_umi.rds}, with the plot
-\verb{<method>_ratio_distribution.pdf} next to it.
+\code{RLE_umi.rds}, \code{sctransform_umi.rds} or \code{LibrarySize_umi.rds}, with the
+plot \verb{<method>_ratio_distribution.pdf} next to it if there are reference
+genes.
 }
 \description{
 Follows the normalisation step of Xiao et al. (2019): genes detected in at
@@ -64,6 +66,10 @@ Xiao et al. developed the pipeline on full-length data. In droplet data few
 genes are detected in 75\% of the cells of every cell type, and size
 factors from a handful of genes are unstable; the function warns below 50
 reference genes.
+
+\code{"library_size"} needs no reference genes: the counts of each cell are
+divided by its total count, scaled to a mean of 1 over the cells. It is
+the method to use when the reference genes are too few.
 }
 \references{
 Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the

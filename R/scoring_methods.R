@@ -17,7 +17,14 @@
 #' highest-ranked genes of the cell. Genes that are not detected in a cell are
 #' ranked at random, so the window should not be larger than the number of
 #' genes detected in most cells; `aucell_funct()` reports how many cells fall
-#' short and warns if it is more than half. The cells are ranked and scored
+#' short and warns if it is more than half. `aucMaxRank = "auto"` sets the
+#' window from the data in that way. A narrower window makes the scores
+#' follow the number of detected genes less, and makes them depend more on
+#' the other genes of the cell: when many genes go up in one condition, the
+#' genes of a set can fall out of the window without having changed. In data
+#' of resting and activated T cells the score of the TCA cycle went down with
+#' the automatic window, while the genes of the set went up on the summed
+#' counts ([pseudobulk_contrast()]). The cells are ranked and scored
 #' in blocks of 2,000, each with a seed taken from R's random number
 #' generator, so `set.seed()` before the call makes the AUCell scores
 #' reproducible, whatever the number of cores, and the ranks of all cells are
@@ -48,6 +55,8 @@
 #' @param gmtFile Path to a GMT file with the gene sets.
 #' @param aucMaxRank Number of highest-ranked genes of each cell that AUCell
 #'   looks at. If `NULL`, the default of AUCell: 5% of the genes of the matrix.
+#'   `"auto"` takes the number of genes that 90% of the cells have detected,
+#'   if that is smaller than the default, and never fewer than 50.
 #' @param kcdf Kernel of GSVA, `"Poisson"` or `"Gaussian"`. If `NULL`, chosen
 #'   from the data as described above.
 #' @param maxRank Number of highest-ranked genes of each cell that UCell
@@ -61,6 +70,11 @@
 #'   gene signature scoring. Comput Struct Biotechnol J 19:3796-3798.
 #' @name scoring_methods
 NULL
+
+.auto_window <- function(detected, n_genes, share = 0.1){
+  by_cells <- as.integer(floor(stats::quantile(detected, share, names = FALSE)))
+  min(as.integer(ceiling(0.05 * n_genes)), max(50L, by_cells))
+}
 
 .score_input <- function(x){
   if(is.data.frame(x)){x <- as.matrix(x)}
@@ -87,8 +101,14 @@ vision_funct <- function(countexp2,ncores,gmtFile){
 #' @export
 aucell_funct <- function(countexp2,ncores,gmtFile,aucMaxRank = NULL){
     countexp2 <- .score_input(countexp2)
-    if(is.null(aucMaxRank)){aucMaxRank <- ceiling(0.05 * nrow(countexp2))}
     detected <- Matrix::colSums(countexp2 > 0)
+    if(identical(aucMaxRank, "auto")){
+      aucMaxRank <- .auto_window(detected, nrow(countexp2))
+    } else if(is.null(aucMaxRank)){
+      aucMaxRank <- ceiling(0.05 * nrow(countexp2))
+    } else if(!is.numeric(aucMaxRank) || length(aucMaxRank) != 1 || is.na(aucMaxRank) || aucMaxRank < 1){
+      stop("'aucMaxRank' must be a number, \"auto\" or NULL.", call. = FALSE)
+    }
     short <- mean(detected < aucMaxRank)
     message(sprintf("AUCell looks at the %d highest-ranked genes of each cell; %.0f%% of the cells have fewer detected genes (median %d).",
                     as.integer(aucMaxRank), 100 * short, as.integer(median(detected))))

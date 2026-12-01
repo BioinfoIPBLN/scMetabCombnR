@@ -17,15 +17,16 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: José Luis Ruiz \email{josruirod@users.noreply.github.com}
+\strong{Maintainer}: José Luis Ruiz \email{joseluis.ruiz@csic.es}
 
 Authors:
 \itemize{
-  \item José Luis Ruiz \email{josruirod@users.noreply.github.com}
+  \item José Luis Ruiz \email{joseluis.ruiz@csic.es}
 }
 
 Other contributors:
 \itemize{
+  \item Claude (AI model of Anthropic, used to write and test code) [contributor]
   \item Zhengtao Xiao (Pathway activity and normalisation pipeline (LocasaleLab/Single-Cell-Metabolic-Landscape)) [contributor, copyright holder]
   \item Ziwei Dai (Pathway activity and normalisation pipeline) [contributor, copyright holder]
   \item Jason W. Locasale (Pathway activity and normalisation pipeline) [contributor, copyright holder]

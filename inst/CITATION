@@ -1,0 +1,43 @@
+packaged <- if(is.null(meta$Packaged)) as.character(Sys.Date()) else meta$Packaged
+
+bibentry(
+  bibtype = "Manual",
+  title = "scMetabCombnR: Combined Pathway Activity Scores for Single-Cell RNA-Seq",
+  author = person("José Luis", "Ruiz"),
+  year = sub("-.*", "", packaged),
+  note = paste("R package version", meta$Version),
+  url = "https://github.com/BioinfoIPBLN/scMetabCombnR",
+  header = "To cite scMetabCombnR, cite the package:"
+)
+
+bibentry(
+  bibtype = "Article",
+  title = "Metabolic landscape of the tumor microenvironment at single cell resolution",
+  author = c(person("Zhengtao", "Xiao"), person("Ziwei", "Dai"), person(c("Jason", "W."), "Locasale")),
+  journal = "Nature Communications",
+  year = "2019",
+  volume = "10",
+  pages = "3763",
+  doi = "10.1038/s41467-019-11738-0",
+  header = "For the pathway activity, its normalisation and the heterogeneity analysis, also cite:"
+)
+
+bibentry(
+  bibtype = "Article",
+  title = "Spatiotemporal immune landscape of colorectal cancer liver metastasis at single-cell level",
+  author = c(person("Yingcheng", "Wu"), person("Shuaixi", "Yang"), person("Jiaqiang", "Ma"), person("Zechuan", "Chen"),
+             person("Guohe", "Song"), person("Dongning", "Rao"), person("Yifei", "Cheng"), person("Siyuan", "Huang"),
+             person("Yifei", "Liu"), person("Shan", "Jiang"), person("Jinxia", "Liu"), person("Xiaowu", "Huang"),
+             person("Xiaoying", "Wang"), person("Shuangjian", "Qiu"), person("Jianmin", "Xu"), person("Ruibin", "Xi"),
+             person("Fan", "Bai"), person("Jian", "Zhou"), person("Jia", "Fan"), person("Xiaoming", "Zhang"),
+             person("Qiang", "Gao")),
+  journal = "Cancer Discovery",
+  year = "2022",
+  volume = "12",
+  number = "1",
+  pages = "134--153",
+  doi = "10.1158/2159-8290.CD-21-0316",
+  header = "For the scores per cell in the way of scMetabolism, also cite:"
+)
+
+citFooter("Please also cite the scoring method that was used (VISION, AUCell, UCell, GSVA or ssGSEA) and the source of the gene sets.")

@@ -51,9 +51,32 @@
   sums <- t(rowsum(t(scores), codes, reorder = TRUE))
   size <- tabulate(codes, length(keys))
   first <- match(keys, combination)
-  list(means = sums / rep(size, each = nrow(scores)), sums = sums,
+  list(means = sums / rep(size, each = nrow(scores)), sums = sums, codes = codes,
        info = data.frame(sample = sample[first], cell_type = cell_type[first], n_cells = size,
                          stringsAsFactors = FALSE))
+}
+
+.detected_genes <- function(obj, detected, assay){
+  if(is.null(detected)){
+    if(!.is_object(obj)){
+      stop("With a score matrix, 'detected' needs the number of detected genes of every cell.", call. = FALSE)
+    }
+    return(as.numeric(Matrix::colSums(.object_counts(obj, assay = assay) > 0)))
+  }
+  detected <- .cell_variable(obj, detected, "detected")
+  if(!is.numeric(detected)){stop("'detected' has to be numeric.", call. = FALSE)}
+  as.numeric(detected)
+}
+
+.detected_adjustment <- function(scores, detected, codes, use){
+  cells <- which(codes %in% use)
+  group <- match(codes[cells], use)
+  values <- detected[cells]
+  group_mean <- as.vector(tapply(values, factor(group, levels = seq_along(use)), mean))
+  centred <- values - group_mean[group]
+  spread <- sum(centred^2)
+  slope <- if(spread > 0) as.vector(scores[, cells, drop = FALSE] %*% centred) / spread else rep(0, nrow(scores))
+  list(slope = slope, sample_mean = group_mean, overall_mean = mean(values))
 }
 
 #' Compare two conditions with samples as the unit
@@ -78,6 +101,23 @@
 #' each donor contributes a sample to both conditions, give the donor as
 #' `block` and a `sample` that identifies the donor and condition together.
 #'
+#' With `adjust_detected = TRUE` the conditions are compared at an equal
+#' number of detected genes. The scores of several methods rise with the
+#' number of genes detected in the cell (see [score_diagnostics()]), so the
+#' condition whose cells have more detected genes gets higher scores for
+#' most gene sets. Within each cell type, the slope of the score on the
+#' number of detected genes is estimated among the cells of the same sample
+#' (a linear model with one intercept per sample), and the mean score of
+#' every sample is moved to the value it would have at the mean number of
+#' detected genes of the cell type. The slope comes from differences among
+#' the cells of one sample, so the conditions have no part in it. Finak et
+#' al. (2015) adjust the tests of single genes for the share of detected
+#' genes of the cell in the same sense: what remains is the difference
+#' expected if that share were the same in both conditions. If the condition
+#' itself changes the number of detected genes, for example because
+#' activated cells hold more RNA, the adjustment takes that part of the
+#' difference away as well; give both results in that case.
+#'
 #' @param obj Seurat object returned by [sc.compute.activity.score()], or a
 #'   score matrix with gene sets in rows and cells in columns.
 #' @param condition,sample,block,cell_type Name of a metadata column of
@@ -89,11 +129,22 @@
 #'   the first level if `NULL`.
 #' @param min_cells Smallest number of cells of a cell type in a sample for
 #'   the sample to be used for that cell type.
+#' @param adjust_detected Compare the conditions at an equal number of
+#'   detected genes per cell, see Details.
+#' @param detected Number of detected genes of every cell, as a vector or as
+#'   the name of a metadata column. If `NULL`, the genes with a count above
+#'   zero are counted in `assay`. A score matrix needs the vector.
+#' @param assay Assay with the counts in which the detected genes are
+#'   counted.
 #' @return A data frame with one row per cell type and gene set: the mean of
 #'   the per-sample means in each condition, their `difference` (other
 #'   condition minus reference), the moderated `t`, `p_value`, `padj` and the
 #'   number of samples per condition. The attribute `"skipped"` lists the
-#'   cell types that could not be tested, with the reason.
+#'   cell types that could not be tested, with the reason. With
+#'   `adjust_detected`, the means and the test are those of the adjusted
+#'   scores, and the table also has `slope_detected` (change of the score per
+#'   detected gene) and `detected_<condition>` (mean number of detected genes
+#'   of the samples of each condition).
 #' @references Squair JW, Gautier M, Kathe C, et al. (2021). Confronting false
 #'   discoveries in single-cell differential expression. Nat Commun 12:5692.
 #'
@@ -103,9 +154,15 @@
 #'   Ritchie ME, Phipson B, Wu D, et al. (2015). limma powers differential
 #'   expression analyses for RNA-sequencing and microarray studies. Nucleic
 #'   Acids Res 43:e47.
+#'
+#'   Finak G, McDavid A, Yajima M, et al. (2015). MAST: a flexible
+#'   statistical framework for assessing transcriptional changes and
+#'   characterizing heterogeneity in single-cell RNA sequencing data. Genome
+#'   Biol 16:278.
 #' @export
-condition_contrast <- function(obj, condition, sample, cell_type = NULL, method = NULL, block = NULL, reference = NULL, min_cells = 20){
+condition_contrast <- function(obj, condition, sample, cell_type = NULL, method = NULL, block = NULL, reference = NULL, min_cells = 20, adjust_detected = FALSE, detected = NULL, assay = "RNA"){
   input <- .scores_and_labels(obj, method, cell_type)
+  if(adjust_detected){detected <- .detected_genes(obj, detected, assay)}
   design_input <- .contrast_input(obj, condition, sample, block, reference)
   condition <- design_input$condition
   sample <- design_input$sample
@@ -139,6 +196,10 @@ condition_contrast <- function(obj, condition, sample, cell_type = NULL, method 
       next
     }
     values <- aggregated$means[, use, drop = FALSE]
+    if(adjust_detected){
+      adjustment <- .detected_adjustment(input$scores, detected, aggregated$codes, use)
+      values <- values - outer(adjustment$slope, adjustment$sample_mean - adjustment$overall_mean)
+    }
     testable <- apply(values, 1, function(x) all(is.finite(x)) && stats::var(x) > 0)
     fit <- limma::eBayes(limma::lmFit(values[testable, , drop = FALSE], design), robust = TRUE)
     coefficient <- ncol(design)
@@ -155,6 +216,11 @@ condition_contrast <- function(obj, condition, sample, cell_type = NULL, method 
     table$padj <- stats::p.adjust(table$p_value, method = "BH")
     colnames(table) <- sub("_reference$", paste0("_", levels_condition[1]), colnames(table))
     colnames(table) <- sub("_other$", paste0("_", levels_condition[2]), colnames(table))
+    if(adjust_detected){
+      table$slope_detected <- adjustment$slope
+      table[[paste0("detected_", levels_condition[1])]] <- mean(adjustment$sample_mean[is_reference])
+      table[[paste0("detected_", levels_condition[2])]] <- mean(adjustment$sample_mean[!is_reference])
+    }
     tables[[type]] <- table
   }
   if(length(skipped) > 0){
@@ -163,6 +229,7 @@ condition_contrast <- function(obj, condition, sample, cell_type = NULL, method 
   out <- if(length(tables) > 0) do.call(rbind, unname(tables)) else data.frame()
   attr(out, "skipped") <- skipped
   attr(out, "comparison") <- paste(levels_condition[2], "minus", levels_condition[1])
+  if(adjust_detected){attr(out, "adjusted") <- "detected genes"}
   out
 }
 

@@ -30,8 +30,6 @@
 #' permutation is computed for all gene sets at once from the mean expression
 #' of every gene per cell type.
 #'
-#' `locasale_gsea_funct()` is the former name of the function and calls it.
-#'
 #' @param matrix_UMI_norm Normalised expression matrix (dense or sparse) with
 #'   genes in rows and cells in columns, such as the output of
 #'   [sc.normalize()], or a Seurat object or SingleCellExperiment, whose
@@ -69,7 +67,6 @@
 #'   the cell type to be used in that sample.
 #' @param assay Assay with the counts, if `matrix_UMI_norm` is a Seurat
 #'   object.
-#' @param ... Arguments passed on to `pathway_activity()`.
 #' @return Invisibly, a list with `activity`, `pvalue`, `padj` and `zscore`
 #'   (gene sets by cell types, without the gene sets that were left out) and
 #'   `genes_used` (the genes of each gene set that entered its activity). The
@@ -95,6 +92,7 @@ pathway_activity <- function(matrix_UMI_norm,gmtFile,outDir = NULL,out.filename=
     if(.is_gene_set_list(gene_set_input)){on.exit(unlink(gmtFile), add = TRUE)}
     input <- .matrix_and_labels(matrix_UMI_norm, label_cells, assay, sample)
     matrix_UMI_norm <- input$matrix
+    .warn_if_log(matrix_UMI_norm, "pathway_activity()")
     label_cells <- input$labels
     sample <- input$sample
     rm(input)
@@ -189,8 +187,6 @@ pathway_activity <- function(matrix_UMI_norm,gmtFile,outDir = NULL,out.filename=
     invisible(result)
 }
 
-#' @rdname pathway_activity
-#' @export
 locasale_gsea_funct <- function(...){
     pathway_activity(...)
 }

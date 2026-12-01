@@ -10,7 +10,7 @@
 #'   package).
 #' @param mkl.seed Seed for the MKL implementation.
 #' @return A list with `u`, `d` and `v`.
-#' @export
+#' @keywords internal
 randomized.svd <- function(A,K, q, method = 'rsvd', mkl.seed = -1) {
   out <- setNames(vector("list", 3), c("u", "d", "v"))
   if (method == 'rsvd') {
@@ -34,7 +34,7 @@ randomized.svd <- function(A,K, q, method = 'rsvd', mkl.seed = -1) {
 #'
 #' @param A Count matrix with cells in rows and genes in columns.
 #' @return The normalised matrix.
-#' @export
+#' @keywords internal
 normalize_data <- function (A) {
   #  Simple convenience function to library and log normalize a matrix
 
@@ -66,7 +66,7 @@ normalize_data <- function (A) {
 #' @param mkl.seed Seed for the MKL implementation.
 #' @return A list with the chosen `k`, `num_of_sds` and the singular values
 #'   `d`.
-#' @export
+#' @keywords internal
 choose_k <- function (A_norm,K=100, thresh=6, noise_start=80,q=2,use.mkl=F, mkl.seed =-1) {
   #  Heuristic for choosing rank k for the low rank approximation based on
   #  statistics of the spacings between consecutive singular values. Finds
@@ -127,7 +127,7 @@ choose_k <- function (A_norm,K=100, thresh=6, noise_start=80,q=2,use.mkl=F, mkl.
 #' @param mkl.seed Seed for the MKL implementation.
 #' @return A list with the rank-k approximation, the thresholded
 #'   approximation, and the thresholded and rescaled approximation.
-#' @export
+#' @keywords internal
 alra <- function (A_norm, k = 0, q = 10, quantile.prob = 0.001, use.mkl = F, mkl.seed = -1){
     cat(sprintf("Read matrix with %d genes and %d cells\n", nrow(A_norm), 
         ncol(A_norm)))

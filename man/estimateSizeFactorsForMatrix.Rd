@@ -31,3 +31,4 @@ A numeric vector with one size factor per column.
 \code{estimateSizeFactorsForMatrix()} of DESeq2 (Love, Huber and Anders), copied
 so that the \code{"rle"} method of \code{\link[=sc.normalize]{sc.normalize()}} does not need DESeq2.
 }
+\keyword{internal}

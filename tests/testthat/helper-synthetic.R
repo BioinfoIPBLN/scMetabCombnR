@@ -5,6 +5,18 @@ quiet <- function(expr){
   suppressWarnings(suppressMessages(force(expr)))
 }
 
+caught_warnings <- function(expr){
+  seen <- character()
+  sink_file <- tempfile()
+  sink(sink_file)
+  on.exit({sink(); unlink(sink_file)})
+  withCallingHandlers(suppressMessages(force(expr)), warning = function(w){
+    seen <<- c(seen, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  seen
+}
+
 synthetic_data <- function(n_genes = 300, n_per_group = 60, groups = c("alpha", "beta cell_1", "gamma+"),
                            n_null_sets = 10, set_size = 20, fold = 3, seed = 1){
   scMetabCombnR:::.with_seed(seed, {

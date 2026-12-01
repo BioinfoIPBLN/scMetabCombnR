@@ -2,7 +2,6 @@
 % Please edit documentation in R/pathway_activity.R
 \name{pathway_activity}
 \alias{pathway_activity}
-\alias{locasale_gsea_funct}
 \title{Pathway activity per cell type with a permutation test}
 \usage{
 pathway_activity(
@@ -24,8 +23,6 @@ pathway_activity(
   min_cells = 20,
   assay = "RNA"
 )
-
-locasale_gsea_funct(...)
 }
 \arguments{
 \item{matrix_UMI_norm}{Normalised expression matrix (dense or sparse) with
@@ -81,8 +78,6 @@ the cell type to be used in that sample.}
 
 \item{assay}{Assay with the counts, if \code{matrix_UMI_norm} is a Seurat
 object.}
-
-\item{...}{Arguments passed on to \code{pathway_activity()}.}
 }
 \value{
 Invisibly, a list with \code{activity}, \code{pvalue}, \code{padj} and \code{zscore}
@@ -128,8 +123,6 @@ The permutations are drawn from R's random number generator, so
 number of cores. The matrix is kept sparse; the activity under each
 permutation is computed for all gene sets at once from the mean expression
 of every gene per cell type.
-
-\code{locasale_gsea_funct()} is the former name of the function and calls it.
 }
 \references{
 Xiao Z, Dai Z, Locasale JW (2019). Metabolic landscape of the

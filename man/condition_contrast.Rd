@@ -12,7 +12,10 @@ condition_contrast(
   method = NULL,
   block = NULL,
   reference = NULL,
-  min_cells = 20
+  min_cells = 20,
+  adjust_detected = FALSE,
+  detected = NULL,
+  assay = "RNA"
 )
 }
 \arguments{
@@ -31,13 +34,27 @@ the first level if \code{NULL}.}
 
 \item{min_cells}{Smallest number of cells of a cell type in a sample for
 the sample to be used for that cell type.}
+
+\item{adjust_detected}{Compare the conditions at an equal number of
+detected genes per cell, see Details.}
+
+\item{detected}{Number of detected genes of every cell, as a vector or as
+the name of a metadata column. If \code{NULL}, the genes with a count above
+zero are counted in \code{assay}. A score matrix needs the vector.}
+
+\item{assay}{Assay with the counts in which the detected genes are
+counted.}
 }
 \value{
 A data frame with one row per cell type and gene set: the mean of
 the per-sample means in each condition, their \code{difference} (other
 condition minus reference), the moderated \code{t}, \code{p_value}, \code{padj} and the
 number of samples per condition. The attribute \code{"skipped"} lists the
-cell types that could not be tested, with the reason.
+cell types that could not be tested, with the reason. With
+\code{adjust_detected}, the means and the test are those of the adjusted
+scores, and the table also has \code{slope_detected} (change of the score per
+detected gene) and \verb{detected_<condition>} (mean number of detected genes
+of the samples of each condition).
 }
 \description{
 For every cell type, the scores of the cells of each sample are averaged
@@ -60,6 +77,23 @@ differences.
 Every sample has to belong to one condition. For a paired design, in which
 each donor contributes a sample to both conditions, give the donor as
 \code{block} and a \code{sample} that identifies the donor and condition together.
+
+With \code{adjust_detected = TRUE} the conditions are compared at an equal
+number of detected genes. The scores of several methods rise with the
+number of genes detected in the cell (see \code{\link[=score_diagnostics]{score_diagnostics()}}), so the
+condition whose cells have more detected genes gets higher scores for
+most gene sets. Within each cell type, the slope of the score on the
+number of detected genes is estimated among the cells of the same sample
+(a linear model with one intercept per sample), and the mean score of
+every sample is moved to the value it would have at the mean number of
+detected genes of the cell type. The slope comes from differences among
+the cells of one sample, so the conditions have no part in it. Finak et
+al. (2015) adjust the tests of single genes for the share of detected
+genes of the cell in the same sense: what remains is the difference
+expected if that share were the same in both conditions. If the condition
+itself changes the number of detected genes, for example because
+activated cells hold more RNA, the adjustment takes that part of the
+difference away as well; give both results in that case.
 }
 \references{
 Squair JW, Gautier M, Kathe C, et al. (2021). Confronting false
@@ -71,4 +105,9 @@ pseudoreplication bias in single-cell studies. Nat Commun 12:738.
 Ritchie ME, Phipson B, Wu D, et al. (2015). limma powers differential
 expression analyses for RNA-sequencing and microarray studies. Nucleic
 Acids Res 43:e47.
+
+Finak G, McDavid A, Yajima M, et al. (2015). MAST: a flexible
+statistical framework for assessing transcriptional changes and
+characterizing heterogeneity in single-cell RNA sequencing data. Genome
+Biol 16:278.
 }

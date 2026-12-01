@@ -31,6 +31,16 @@
 #' the matrix should be normalised (see [sc.normalize()]) and the cell types
 #' reasonably pure. Xiao et al. developed the analysis on Smart-seq2 data.
 #'
+#' The result depends on the scale of the values that are given, because
+#' `log2(x + 1)` is close to proportional for values well below 1 and
+#' compresses large ones, so the scale decides which genes carry the
+#' variance. In the melanoma data of Xiao et al., oxidative phosphorylation
+#' ranked first among the malignant cells of 5 of 8 tumours with the TPM of
+#' the original script, and of 2 of 8 with the same values times 10; in their
+#' head and neck data, of 7 of 10 and 2 of 10 tumours. Use the scale on which
+#' the result is to be compared with others (Xiao et al. used TPM), or fix
+#' it with `library_size`.
+#'
 #' The enrichment uses R's random number generator, so `set.seed()` before
 #' the call makes the result reproducible, whatever the number of cores.
 #'
@@ -100,6 +110,7 @@ pathway_heterogeneity <- function(matrix_UMI_norm, gmtFile, label_cells = NULL, 
     labels <- input$labels
     X <- input$matrix
     if(is.data.frame(X)){X <- as.matrix(X)}
+    .warn_if_log(X, "pathway_heterogeneity()")
     if(anyNA(labels)){stop("The cell labels contain missing values.", call. = FALSE)}
     if(length(labels) != ncol(X)){
       stop("There are ", length(labels), " cell labels for ", ncol(X), " cells.", call. = FALSE)

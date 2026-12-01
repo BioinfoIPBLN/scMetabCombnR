@@ -15,3 +15,4 @@ The normalised matrix.
 \description{
 Taken from ALRA (Linderman, Zhao and Kluger).
 }
+\keyword{internal}

@@ -18,7 +18,9 @@ of them the package gives:
 - effect sizes between cell types and whether they repeat in every sample
   (`cell_type_effects()`);
 - a check of whether scores follow the number of detected genes
-  (`score_diagnostics()`);
+  (`score_diagnostics()`), and a comparison of conditions at an equal number
+  of detected genes (`condition_contrast(adjust_detected = TRUE)`);
+- imputation with ALRA or scImpute as a step of its own (`sc.impute()`);
 - the scoring methods side by side (`combine_methods()`);
 - metabolic gene sets of Reactome and Human-GEM, and the collections of
   MSigDB through msigdbr (`msigdb_gmt()`).
@@ -50,7 +52,8 @@ says which one when it is missing:
 | pwalign or Biostrings | `semantic_analyses(name_similarity = TRUE)` |
 | iheatmapr | the interactive heat map of `pathway_activity()` |
 | Seurat, sctransform, glmGamPoi, future | `sc.normalize(method = "sctransform")` |
-| rsvd | `imputation = TRUE` |
+| rsvd | `imputation = TRUE` and `sc.impute(method = "ALRA")` |
+| scImpute (`remotes::install_github("Vivianstats/scImpute")`) | `sc.impute(method = "scImpute")` |
 
 Human gene symbols are expected.
 
@@ -61,6 +64,11 @@ or a SingleCellExperiment whose `colLabels()` are. The scores are stored in
 the object that was given, and every function below works on both.
 If the data come from several samples, keep the sample of each cell in the
 metadata: the sample is the unit for any comparison between conditions.
+
+The expression values have to be counts, or values on the linear scale such
+as TPM for full-length data. The functions warn when the values look
+log-transformed (no whole numbers and nothing of 20 or above); public
+tables labelled as counts are sometimes normalised already.
 
 ```r
 library(scMetabCombnR)
@@ -141,6 +149,21 @@ report for a comparison between conditions. For a paired design give the
 donor as `block`.
 
 ```r
+adjusted <- condition_contrast(seu, condition = "phase", sample = "sample",
+                               adjust_detected = TRUE)
+```
+
+If the cells of one condition have more detected genes, their scores are
+higher for most gene sets with the scorers that follow the number of
+detected genes. `adjust_detected = TRUE` compares the conditions at an equal
+number of detected genes: the slope of the score on that number is estimated
+among the cells of the same sample, within the cell type, and the sample
+means are moved to a common number before the test. When the condition
+itself changes how many genes are detected, as in activated cells that hold
+more RNA, the adjustment removes that part of the difference too, so give
+both results.
+
+```r
 summed <- pseudobulk_contrast(seu, "REACTOME_METABOLISM", condition = "phase", sample = "sample")
 ```
 
@@ -182,6 +205,9 @@ clusters the gene sets by the genes they share.
 ```r
 norm <- sc.normalize(seu, method = "deconvolution", rate_minimal_detection = 0.75)
 # droplet data with few reference genes: sc.normalize(seu, method = "library_size")
+# full-length data as in the paper, imputed with scImpute before the normalisation:
+# seu <- sc.impute(seu, method = "scImpute", type = "TPM", gene_length = gene_length)
+# norm <- sc.normalize(seu, assay = "imputed")
 
 set.seed(1)
 activity <- pathway_activity(norm, gmtFile = "REACTOME_METABOLISM",
@@ -200,6 +226,12 @@ p-value and z-score of every gene set in every cell type, the genes that
 entered each gene set and, with `sample`, in how many samples the activity is
 on the same side of 1. With `outDir` it also writes the tables and plots.
 
+Xiao et al. imputed their TPM with scImpute before the normalisation.
+`sc.impute()` does that step, or the ALRA imputation of scMetabolism, and
+returns the object with the imputed matrix in an assay called `imputed`.
+Imputation changes the results by itself and is off everywhere by default;
+`?sc.impute` gives what was measured.
+
 ### 7. Heterogeneity within cell types
 
 ```r
@@ -215,7 +247,11 @@ Within each cell type, a principal component analysis gives every gene a
 score for how much it varies among the cells, and fgsea tests which gene sets
 hold the genes with the highest scores (Xiao et al. 2019). The result says
 that a gene set differs among the cells of a cell type, not why: sequencing
-depth, cell cycle and mixed subpopulations all contribute.
+depth, cell cycle and mixed subpopulations all contribute. The result also
+depends on the scale of the input, because the function takes `log2(x + 1)`:
+ten times the same values gave another top gene set in most tumours of the
+data of Xiao et al. Use TPM or counts scaled with `library_size`, and the
+same scale for results that are to be compared.
 
 ## How to read the p-values
 
@@ -293,12 +329,14 @@ The package builds on code from:
   [KlugerLab/ALRA](https://github.com/KlugerLab/ALRA) (MIT).
 - `estimateSizeFactorsForMatrix()` from DESeq2 and `gmtPathways()` from fgsea.
 
-Please cite the papers of the methods you use: VISION (DeTomaso et al. 2019),
-AUCell (Aibar et al. 2017), UCell (Andreatta & Carmona 2021), GSVA and ssGSEA
-(Hänzelmann et al. 2013; Barbie et al. 2009), scran (Lun et al. 2016), limma
-(Ritchie et al. 2015), fgsea (Korotkevich et al. 2021); and the sources of
-the gene sets: Reactome (Milacic et al. 2024), Human-GEM (Robinson et al.
-2020), MSigDB (Liberzon et al. 2011).
+`citation("scMetabCombnR")` gives the reference of the package and of the
+two papers above. Please also cite the papers of the methods you use: VISION
+(DeTomaso et al. 2019), AUCell (Aibar et al. 2017), UCell (Andreatta &
+Carmona 2021), GSVA and ssGSEA (Hänzelmann et al. 2013; Barbie et al. 2009),
+scran (Lun et al. 2016), limma (Ritchie et al. 2015), fgsea (Korotkevich et
+al. 2021), ALRA (Linderman et al. 2022), scImpute (Li & Li 2018); and the
+sources of the gene sets: Reactome (Milacic et al. 2024), Human-GEM
+(Robinson et al. 2020), MSigDB (Liberzon et al. 2011).
 
 ## Licence
 

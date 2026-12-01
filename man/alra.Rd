@@ -26,3 +26,4 @@ approximation, and the thresholded and rescaled approximation.
 \description{
 ALRA (Linderman, Zhao and Kluger) as distributed with scMetabolism.
 }
+\keyword{internal}

@@ -52,9 +52,16 @@
 #' @param method One or several of `"VISION"`, `"AUCell"`, `"UCell"`,
 #'   `"ssGSEA"` and `"gsva"`, without regard to case. `"combined"` stands for
 #'   `c("VISION", "AUCell")`.
-#' @param imputation Impute the matrix with [alra()] before scoring. The
-#'   scores are then computed on imputed, library-normalised log expression.
-#'   ALRA needs more than 100 cells and more than 100 genes.
+#' @param imputation Impute the matrix with ALRA before scoring. The scores
+#'   are then computed on imputed, library-normalised log expression. ALRA
+#'   needs more than 100 cells and more than 100 genes. Imputation changes
+#'   the scores by itself: in four public data sets the VISION scores after
+#'   ALRA had a Spearman correlation of 0.18 to 0.67 with the scores of the
+#'   same cells without imputation (median over the gene sets), with no
+#'   known answer to tell which are nearer to the truth. ALRA also draws
+#'   random numbers, so two runs give different scores unless `set.seed()`
+#'   is called before. [sc.impute()] runs the imputation as a step of its
+#'   own, with ALRA or scImpute.
 #' @param ncores Number of cores for the scores.
 #' @param metabolism.type Gene sets: a keyword of [bundled_gene_sets()]
 #'   (`"REACTOME"`, `"REACTOME_METABOLISM"` or `"HUMAN_GEM"`), the path to a
@@ -140,21 +147,13 @@ sc.compute.activity.score <- function(obj, method = "AUCell", imputation = F, nc
 
   countexp <- .get_seurat_counts(obj, assay = assay)
   message("Expression matrix: ", nrow(countexp), " genes, ", ncol(countexp), " cells")
+  .warn_if_log(countexp, "sc.compute.activity.score()")
 
   if(!imputation){
     countexp2 <- countexp
   } else {
-    .need("rsvd", "for the ALRA imputation")
     message("Imputation with ALRA...")
-    if(any(Matrix::colSums(countexp) == 0)){
-      stop("ALRA cannot impute cells without counts; remove them first.", call. = FALSE)
-    }
-    if(min(dim(countexp)) <= 100){
-      stop("ALRA needs more than 100 cells and more than 100 genes.", call. = FALSE)
-    }
-    result.completed <- alra(normalize_data(t(as.matrix(countexp))))
-    countexp2 <- t(result.completed[[3]])
-    dimnames(countexp2) <- dimnames(countexp)
+    countexp2 <- .impute_alra(countexp)
 
     if(!is.null(imp.filepath)){
       message("Writing the imputed matrix to ", file.path(imp.filepath,"obj_alra_imputation.umi"))

@@ -20,3 +20,4 @@ number of gene sets that contain it.
 Gives the gene weights of the pathway activity of Xiao et al. (2019): the
 weight of a gene is the reciprocal of the number of gene sets it belongs to.
 }
+\keyword{internal}

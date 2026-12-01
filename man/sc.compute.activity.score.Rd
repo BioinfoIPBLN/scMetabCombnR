@@ -36,9 +36,16 @@ and its \code{colLabels()} are the cell types.}
 \code{"ssGSEA"} and \code{"gsva"}, without regard to case. \code{"combined"} stands for
 \code{c("VISION", "AUCell")}.}
 
-\item{imputation}{Impute the matrix with \code{\link[=alra]{alra()}} before scoring. The
-scores are then computed on imputed, library-normalised log expression.
-ALRA needs more than 100 cells and more than 100 genes.}
+\item{imputation}{Impute the matrix with ALRA before scoring. The scores
+are then computed on imputed, library-normalised log expression. ALRA
+needs more than 100 cells and more than 100 genes. Imputation changes
+the scores by itself: in four public data sets the VISION scores after
+ALRA had a Spearman correlation of 0.18 to 0.67 with the scores of the
+same cells without imputation (median over the gene sets), with no
+known answer to tell which are nearer to the truth. ALRA also draws
+random numbers, so two runs give different scores unless \code{set.seed()}
+is called before. \code{\link[=sc.impute]{sc.impute()}} runs the imputation as a step of its
+own, with ALRA or scImpute.}
 
 \item{ncores}{Number of cores for the scores.}
 

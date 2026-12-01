@@ -1,10 +1,12 @@
 Package: scMetabCombnR
 Type: Package
 Title: Combined Pathway Activity Scores for Single-Cell RNA-Seq
-Version: 0.4.0
+Version: 0.5.0
 Authors@R: c(
-    person("José Luis", "Ruiz", email = "josruirod@users.noreply.github.com",
+    person("José Luis", "Ruiz", email = "joseluis.ruiz@csic.es",
            role = c("aut", "cre")),
+    person("Claude", role = "ctb",
+           comment = "AI model of Anthropic, used to write and test code"),
     person("Zhengtao", "Xiao", role = c("ctb", "cph"),
            comment = "Pathway activity and normalisation pipeline (LocasaleLab/Single-Cell-Metabolic-Landscape)"),
     person("Ziwei", "Dai", role = c("ctb", "cph"),
@@ -70,6 +72,7 @@ Suggests:
     pwalign,
     rmarkdown,
     rsvd,
+    scImpute,
     sctransform,
     Seurat,
     SingleCellExperiment,
@@ -78,7 +81,8 @@ Suggests:
     UCell,
     VISION
 Remotes:
-    YosefLab/VISION@v3.0.2
+    YosefLab/VISION@v3.0.2,
+    Vivianstats/scImpute
 Config/testthat/edition: 3
 VignetteBuilder: knitr
 biocViews: Software, SingleCell, GeneSetEnrichment, Pathways

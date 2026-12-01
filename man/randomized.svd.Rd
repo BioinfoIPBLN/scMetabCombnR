@@ -25,3 +25,4 @@ A list with \code{u}, \code{d} and \code{v}.
 Taken from ALRA (Linderman, Zhao and Kluger,
 \url{https://github.com/KlugerLab/ALRA}) as distributed with scMetabolism.
 }
+\keyword{internal}

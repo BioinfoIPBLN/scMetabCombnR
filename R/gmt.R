@@ -155,7 +155,7 @@ bundled_gene_sets <- function(){
 #'   genes of the expression matrix that appear in any gene set.
 #' @return A data frame with one row per gene and a column `num` with the
 #'   number of gene sets that contain it.
-#' @export
+#' @keywords internal
 num_of_pathways <- function (gmtFile, overlapgenes){
     pathways <- gmtPathways(gmtFile)
     pathways <- pathways[match(names(pathways), names(pathways))]

@@ -60,6 +60,7 @@ sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detect
     cell_lines <- unique(all_cell_type)
 
     matrix_counts <- .as_sparse(.get_seurat_counts(seurat_object, assay = assay))
+    .warn_if_log(matrix_counts, "sc.normalize()")
 
     detected <- matrix_counts
     detected@x <- as.numeric(detected@x > 0)
@@ -162,7 +163,7 @@ sc.normalize <- function(inputrds, method = "deconvolution", rate_minimal_detect
 #'   factors.
 #' @param type `"ratio"` or `"poscounts"`.
 #' @return A numeric vector with one size factor per column.
-#' @export
+#' @keywords internal
 estimateSizeFactorsForMatrix <- function(counts, locfunc = stats::median,
                                          geoMeans, controlGenes,
                                          type = c("ratio", "poscounts")) {

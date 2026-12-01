@@ -1,3 +1,75 @@
+# scMetabCombnR 0.5.0
+
+Additions and warnings. The existing functions give the same results as in
+0.4.0. Seven helper functions are no longer exported.
+
+## Input
+
+- `sc.compute.activity.score()`, `sc.normalize()`, `pathway_activity()`,
+  `pathway_heterogeneity()` and `sc.impute()` warn when the expression values
+  look log-transformed: no whole numbers and nothing of 20 or above. They
+  expect counts or values on the linear scale. The tables of a public data
+  set that are labelled as UMI counts hold values that were log-normalised
+  twice, and 0.4.0 would have scored them as they are.
+
+## Imputation
+
+- New `sc.impute()`: imputation as a step of its own, with ALRA or with
+  scImpute (Li and Li 2018), the imputation of the pipeline of Xiao et al.
+  (2019). A Seurat object or SingleCellExperiment comes back with the
+  imputed matrix in an additional assay, and a matrix as a matrix. scImpute
+  is an optional package from GitHub. It gets the matrix as a binary file,
+  so the values are not cut to 15 digits as in the text files it is usually
+  given.
+- The help of `imputation = TRUE` says what ALRA does to the scores: in four
+  public data sets the VISION scores after ALRA had a Spearman correlation
+  of 0.18 to 0.67 with the scores of the same cells without imputation. The
+  default stays `FALSE`.
+
+## Samples as the unit
+
+- `condition_contrast(adjust_detected = TRUE)` compares the conditions at an
+  equal number of detected genes per cell. The slope of the score on the
+  number of detected genes is estimated among the cells of the same sample,
+  within the cell type, and the sample means are moved to a common number of
+  detected genes before the test. The default is unchanged.
+- Checked on three data sets. In the interferon data of the vignette the
+  treated and the control cells have nearly the same number of detected
+  genes (ratio 0.94 to 1.06 over the cell types) and the adjustment changes
+  little: the interferon set keeps its rank in six of eight cell types with
+  VISION and AUCell, and the t statistics before and after correlate 0.97
+  to 0.99. Activated T cells have 26% more detected genes than resting
+  ones; 12 of 16 gene sets with an expected direction are still found with
+  VISION, AUCell and UCell, and the two fatty-acid oxidation sets that
+  AUCell called up, against the expectation, are no longer called. In sham
+  comparisons 4.7 to 5.1% of the tests are below 0.05, as without the
+  adjustment.
+- If the condition itself changes the number of detected genes, the
+  adjustment removes that part of the difference too. The help says so and
+  asks for both results in that case.
+
+## Heterogeneity within cell types
+
+- The help of `pathway_heterogeneity()` states that the result depends on the
+  scale of the input. Among the malignant cells of the melanoma data of Xiao
+  et al., oxidative phosphorylation ranks first in 5 of 8 tumours with TPM,
+  in 2 of 8 with ten times the values and in 8 of 8 with a tenth of them.
+
+## Exports
+
+- No longer exported: `alra()`, `choose_k()`, `randomized.svd()`,
+  `normalize_data()`, `estimateSizeFactorsForMatrix()`, `num_of_pathways()`
+  and `locasale_gsea_funct()`, the former name of `pathway_activity()`. They
+  stay in the package, which uses them. `sc.impute(method = "ALRA")` is the
+  call for ALRA and `pathway_activity()` the one for the activity.
+
+## Other
+
+- `citation("scMetabCombnR")` gives the package and the papers of Xiao et
+  al. (2019) and Wu et al. (2022).
+- 108 unit tests with 545 expectations (90 and 469 in 0.4.0). They run
+  92.2% of the lines of the package.
+
 # scMetabCombnR 0.4.0
 
 Additions. The existing functions give the same results as in 0.3.0, except

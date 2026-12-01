@@ -47,6 +47,22 @@
   methods::as(methods::as(methods::as(x, "dMatrix"), "generalMatrix"), "CsparseMatrix")
 }
 
+.warn_if_log <- function(x, caller){
+  if(is.data.frame(x)){x <- as.matrix(x)}
+  values <- if(is.matrix(x)) x else if(isS4(x) && methods::.hasSlot(x, "x")) x@x else NULL
+  if(!is.numeric(values) || length(values) == 0){return(invisible(FALSE))}
+  picked <- values[unique(round(seq(1, length(values), length.out = min(length(values), 1e6))))]
+  picked <- picked[is.finite(picked)]
+  if(length(picked) == 0 || all(picked == round(picked))){return(invisible(FALSE))}
+  largest <- max(values, na.rm = TRUE)
+  if(!is.finite(largest) || largest >= 20){return(invisible(FALSE))}
+  warning(sprintf(paste0("The expression values are not whole numbers and the largest is %.1f, as in log-transformed ",
+                         "data. %s expects counts or values on the linear scale (TPM, or counts divided by a size ",
+                         "factor); transform them back first, for example with expm1() or 2^x - 1."),
+                  largest, caller), call. = FALSE)
+  invisible(TRUE)
+}
+
 .save_environment <- function(env, file){
   save(list = ls(env), envir = env, file = file)
   invisible(file)

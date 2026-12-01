@@ -38,3 +38,4 @@ A list with the chosen \code{k}, \code{num_of_sds} and the singular values
 \description{
 Taken from ALRA (Linderman, Zhao and Kluger).
 }
+\keyword{internal}

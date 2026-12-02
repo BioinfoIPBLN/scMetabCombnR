@@ -25,7 +25,11 @@ also accepted; its \code{colLabels()} are the cell types.}
 \code{"library_size"}.}
 
 \item{rate_minimal_detection}{Minimum fraction of cells of every cell type
-in which a reference gene must be detected, for example \code{0.75}.}
+in which a reference gene must be detected, for example \code{0.75}. The
+default is the rule of the code of Xiao et al. (2019); the Methods of
+their paper word it as genes detected in at least 25\% of the cells. The
+original pipeline counted the cells after imputation with scImpute (see
+\code{\link[=sc.impute]{sc.impute()}}); here they are counted in the matrix that is given.}
 
 \item{outDir}{Output folder. Nothing is written if \code{NULL}.}
 

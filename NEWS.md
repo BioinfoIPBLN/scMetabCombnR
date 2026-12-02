@@ -1,3 +1,14 @@
+# scMetabCombnR 0.5.1
+
+Documentation only. No function computes anything else than in 0.5.0.
+
+- The help of `sc.normalize()` says where the default of
+  `rate_minimal_detection` comes from: genes detected in at least 75% of the
+  cells of every cell type is the rule of the code of Xiao et al. (2019),
+  while the Methods of their paper speak of 25% of the cells. It also says
+  that the original pipeline counted the cells after imputation with
+  scImpute, and the package in the matrix it is given.
+
 # scMetabCombnR 0.5.0
 
 Additions and warnings. The existing functions give the same results as in

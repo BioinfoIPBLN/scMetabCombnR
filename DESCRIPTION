@@ -1,7 +1,7 @@
 Package: scMetabCombnR
 Type: Package
 Title: Combined Pathway Activity Scores for Single-Cell RNA-Seq
-Version: 0.5.0
+Version: 0.5.1
 Authors@R: c(
     person("José Luis", "Ruiz", email = "joseluis.ruiz@csic.es",
            role = c("aut", "cre")),

@@ -27,7 +27,11 @@
 #'   `"tmm"` (edgeR), `"rle"` (DESeq2 median of ratios), `"sctransform"` or
 #'   `"library_size"`.
 #' @param rate_minimal_detection Minimum fraction of cells of every cell type
-#'   in which a reference gene must be detected, for example `0.75`.
+#'   in which a reference gene must be detected, for example `0.75`. The
+#'   default is the rule of the code of Xiao et al. (2019); the Methods of
+#'   their paper word it as genes detected in at least 25% of the cells. The
+#'   original pipeline counted the cells after imputation with scImpute (see
+#'   [sc.impute()]); here they are counted in the matrix that is given.
 #' @param outDir Output folder. Nothing is written if `NULL`.
 #' @param cores Number of workers, used by the sctransform method.
 #' @param write_envir Save the objects of the function to
